@@ -2,6 +2,12 @@
 
 最新的更新写在最上面。版本号遵循 `vMAJOR.MINOR.PATCH`，规范见 `AGENTS.md`。
 
+## [v0.2.1] - 2026-11-11
+
+### Fixed
+
+- 修复 COS 首页被浏览器当作文件下载的问题：部署时给 `index.html` 显式设置 `Content-Type: text/html; charset=utf-8`、`Content-Disposition: inline` 和 `Cache-Control: no-cache`。
+
 ## [v0.2.0] - 2026-11-11
 
 ### Added
