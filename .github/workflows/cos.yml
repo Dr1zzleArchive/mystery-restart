@@ -67,5 +67,5 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         run: |
           coscli sync ./_site cos://site/ -r --delete --force
-          coscli cp ./_site/index.html cos://site/index.html --meta "Cache-Control:no-cache"
+          coscli cp ./_site/index.html cos://site/index.html --meta "Content-Type:text/html; charset=utf-8#Content-Disposition:inline#Cache-Control:no-cache"
           echo "已同步到 COS 桶：${{ secrets.COS_BUCKET }}（${{ secrets.COS_REGION }}）"
