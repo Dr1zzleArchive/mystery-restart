@@ -51,6 +51,9 @@
     score: 0,
     aiChat: [],
     statedDeductions: [],
+    interrogating: null,
+    interrogateChats: {},
+    interrogateMisses: {},
     closingPlaced: {},
     closingSelected: null,
     closingChecked: false,
@@ -369,6 +372,24 @@
     }, 180);
   }
 
+  function openHint() {
+    const s = script();
+    if (!s) return;
+    if (!confirm("确认查看答案？")) return;
+    const text = document.getElementById("hintText");
+    if (text) text.textContent = s.walkthrough || "（暂无通关流程）";
+    const panel = document.getElementById("hintPanel");
+    panel.hidden = false;
+    document.body.classList.add("hint-open");
+  }
+
+  function closeHint() {
+    const panel = document.getElementById("hintPanel");
+    if (!panel || panel.hidden) return;
+    panel.hidden = true;
+    document.body.classList.remove("hint-open");
+  }
+
   function showWelcome() {
     let hasSeen = false;
     try {
@@ -488,6 +509,9 @@
     state.score = 0;
     state.aiChat = [];
     state.statedDeductions = [];
+    state.interrogating = null;
+    state.interrogateChats = {};
+    state.interrogateMisses = {};
     state.closingPlaced = {};
     state.closingSelected = null;
     state.closingChecked = false;
@@ -562,6 +586,7 @@
             '<div class="card-title">' + escapeHtml(s.title) + '</div>' +
             '<div class="card-sub">' + escapeHtml(s.subtitle) + '</div>' +
             '<div class="card-meta">难度：' + escapeHtml(s.difficulty) + ' · ' + escapeHtml(s.source) + '</div>' +
+            '<div class="card-time">预计游玩 ' + estimatePlaytime(s) + '</div>' +
             (completed ? '<span class="badge ok">已破案</span>' : '') +
             (completedHard.has(s.id) ? '<span class="badge hard">困难通关</span>' : '') +
             (locked ? '<span class="badge muted-badge">制作中</span>' : '') +
@@ -580,6 +605,22 @@
         '<div><strong>写下推理</strong><span>简单模式做选择，困难模式亲自填出真相。</span></div>' +
       '</section>' +
       '<div class="card-grid">' + cards + '</div>';
+  }
+
+  function estimatePlaytime(s) {
+    function chars(list) { return (list || []).reduce(function (n, x) { return n + (x && x.t ? String(x.t).length : 0); }, 0); }
+    let textLen = (s.summary || "").length + chars(s.scenes && s.scenes.intro) + chars(s.scenes && s.scenes.truth);
+    (s.actions || []).forEach(function (a) { textLen += chars(a.lines); });
+    const reading = textLen / 240;
+    const actions = (s.actions || []).length * 18 / 60;
+    const interrogates = (s.interrogables || []).length * 40 / 60;
+    const deductions = ((s.coach && s.coach.deductions) || []).length * 28 / 60;
+    const slots = ((s.closing && s.closing.slots) || []).length * 8 / 60;
+    const questions = (s.questions || []).length * 25 / 60;
+    const total = 1.2 + reading + actions + interrogates + deductions + slots + questions;
+    const lo = Math.max(4, Math.round(total * 0.8));
+    const hi = Math.max(lo + 1, Math.round(total * 1.2));
+    return lo + "–" + hi + " 分钟";
   }
 
   function select(id) {
@@ -668,25 +709,34 @@
       '<header class="screen-header"><p class="eyebrow">沉浸推理 · ' + escapeHtml(s.title) + '</p><h2>搜证、对话、推理</h2>' +
         '<p class="muted">已收集线索：' + state.collected.length + '/' + s.clues.length + '</p></header>' +
       '<div id="vnHost" class="vn-host"></div>' +
-      '<section class="panel"><h3>调查行动</h3><div class="action-grid">' + actionBtns + '</div></section>' +
-      '<section class="panel"><h3>线索背包（' + collected.length + '）</h3>' + clueBody + '</section>' +
-      '<section class="panel"><h3>推理进度</h3>' +
-        '<p class="muted">把你的推理告诉灰羽。推理成立后，真相拼图里对应的空缺才会解锁。</p>' +
-        establishedHtml +
-      '</section>' +
-      '<section class="panel immerse-panel"><h3>推理对谈</h3>' +
-        '<div id="immerseChat" class="immerse-chat" aria-live="polite">' + empty + chatHtml + thinking + '</div>' +
-        '<div class="immerse-input">' +
-          '<textarea id="immerseInput" rows="3" placeholder="写下你的推理或疑问……（Enter 发送，Shift+Enter 换行）"></textarea>' +
-          '<div class="immerse-actions">' +
-            '<button class="btn primary" type="button" data-action="immerse-send"' + (aiBusy ? " disabled" : "") + '>和灰羽讨论</button>' +
-            '<button class="btn" type="button" data-action="immerse-closing"' + (aiBusy ? " disabled" : "") + '>真相揭示</button>' +
-          '</div>' +
+      '<div class="immerse-cols">' +
+        '<div class="immerse-left">' +
+          '<section class="panel"><h3>调查行动</h3><div class="action-grid">' + actionBtns + '</div></section>' +
+          '<section class="panel"><h3>线索背包（' + collected.length + '）</h3>' + clueBody + '</section>' +
         '</div>' +
-      '</section>' +
+        '<div class="immerse-right">' +
+          '<section class="panel"><h3>推理进度</h3>' +
+            '<p class="muted">把你的推理告诉灰羽。推理成立后，真相拼图里对应的空缺才会解锁。</p>' +
+            establishedHtml +
+          '</section>' +
+          interrogateHtml() +
+          '<section class="panel immerse-panel"><h3>推理对谈</h3>' +
+            '<div id="immerseChat" class="immerse-chat" aria-live="polite">' + empty + chatHtml + thinking + '</div>' +
+            '<div class="immerse-input">' +
+              '<textarea id="immerseInput" rows="3" placeholder="写下你的推理或疑问……（Enter 发送，Shift+Enter 换行）"></textarea>' +
+              '<div class="immerse-actions">' +
+                '<button class="btn primary" type="button" data-action="immerse-send"' + (aiBusy ? " disabled" : "") + '>和灰羽讨论</button>' +
+                '<button class="btn" type="button" data-action="immerse-closing"' + (aiBusy ? " disabled" : "") + '>真相揭示</button>' +
+              '</div>' +
+            '</div>' +
+          '</section>' +
+        '</div>' +
+      '</div>' +
       '<div class="actions"><button class="btn" data-action="intro">重看开场</button><button class="btn" data-action="menu">返回选关</button></div>';
     const chat = document.getElementById("immerseChat");
     if (chat) chat.scrollTop = chat.scrollHeight;
+    const ichat = document.getElementById("interrogateChat");
+    if (ichat) ichat.scrollTop = ichat.scrollHeight;
   }
 
   function shuffle(arr) {
@@ -899,6 +949,100 @@
     if (input) input.focus();
   }
 
+  function interrogateHtml() {
+    const list = (script().interrogables || []);
+    if (!list.length) return "";
+    const options = list.map(function (inter) {
+      const unlocked = state.doneActions.indexOf(inter.unlockAction) >= 0;
+      const label = escapeHtml(inter.name) + (unlocked ? "" : "（未解锁）");
+      const sel = state.interrogating === inter.id ? " selected" : "";
+      return '<option value="' + escapeHtml(inter.id) + '"' + (unlocked ? "" : " disabled") + sel + '>' + label + '</option>';
+    }).join("");
+    let chatBody = "";
+    if (state.interrogating) {
+      const inter = list.find(function (x) { return x.id === state.interrogating; });
+      if (inter) {
+        const msgs = (state.interrogateChats[state.interrogating] || []).map(function (m) {
+          const who = m.role === "user" ? "你" : (m.role === "hint" ? "灰羽（小声）" : inter.name);
+          const cls = m.role === "user" ? "user" : "guide";
+          return '<div class="immerse-msg ' + cls + '"><span class="immerse-who">' + who + '</span><p>' + escapeHtml(m.content) + '</p></div>';
+        }).join("");
+        const thinking = aiBusy ? '<div class="immerse-msg guide thinking"><span class="immerse-who">' + escapeHtml(inter.name) + '</span><p><em>……我在想。</em></p></div>' : "";
+        chatBody = '<div id="interrogateChat" class="immerse-chat" aria-live="polite">' + msgs + thinking + '</div>' +
+          '<div class="immerse-input">' +
+            '<textarea id="interrogateInput" rows="2" placeholder="向' + escapeHtml(inter.name) + '提问……（Enter 发送）"></textarea>' +
+            '<div class="immerse-actions">' +
+              '<button class="btn primary" type="button" data-action="interrogate-send">追问</button>' +
+              '<button class="btn" type="button" data-action="interrogate-end">结束盘问</button>' +
+            '</div>' +
+          '</div>';
+      }
+    } else {
+      chatBody = '<p class="muted">先完成对应人物的调查行动，再在这里选择人物进行盘问。</p>';
+    }
+    return '<section class="panel immerse-panel"><h3>盘问</h3>' +
+      '<select id="interrogateSelect" class="interrogate-select" aria-label="选择盘问对象">' +
+        '<option value="">选择盘问对象…</option>' + options +
+      '</select>' +
+      chatBody +
+      '</section>';
+  }
+
+  function submitInterrogate() {
+    if (aiBusy || !state.interrogating) return;
+    const input = document.getElementById("interrogateInput");
+    const text = (input && input.value ? input.value : "").trim();
+    if (!text) return;
+    const inter = (script().interrogables || []).find(function (x) { return x.id === state.interrogating; });
+    if (!inter) return;
+    if (!state.interrogateChats[state.interrogating]) state.interrogateChats[state.interrogating] = [];
+    const history = state.interrogateChats[state.interrogating].slice();
+    state.interrogateChats[state.interrogating].push({ role: "user", content: text });
+    if (input) input.value = "";
+    aiBusy = true;
+    renderImmerse();
+    const messages = window.Coach.buildCharacterMessages(inter, state.collected.slice(), history, text);
+    window.Coach.askCharacter({ base: settings.aiBase, key: settings.aiKey, model: settings.aiModel, proxyUrl: settings.proxyUrl }, messages)
+      .then(handleInterrogateReply)
+      .catch(function (err) {
+        aiBusy = false;
+        state.interrogateChats[state.interrogating].push({ role: "assistant", content: "（出错了）" + (err && err.message ? err.message : "请检查设置里的 AI 配置。") });
+        renderImmerse();
+      });
+  }
+
+  function handleInterrogateReply(parsed) {
+    aiBusy = false;
+    const chat = state.interrogateChats[state.interrogating] || [];
+    let reply = String(parsed.reply == null ? "" : parsed.reply).trim();
+    if (!reply || /^[\u2026\u3002.\u22ef\u30fb\uff5e~]+$/.test(reply)) {
+      renderImmerse();
+      return;
+    }
+    chat.push({ role: "assistant", content: reply });
+    const unlocked = (parsed.unlockedClueIds || []).filter(function (cid) { return state.collected.indexOf(cid) < 0; });
+    if (unlocked.length) {
+      state.interrogateMisses[state.interrogating] = 0;
+      unlocked.forEach(function (cid) { state.collected.push(cid); });
+      save();
+      if (state.collected.length) window.Achievements.unlock("first_clue");
+      if (state.collected.length >= script().clues.length) {
+        window.Achievements.unlock("all_clues");
+        guide("……真相渐渐清晰了。线索都齐了，是时候把它们拼起来了。", "talk", "idle");
+      }
+    } else {
+      const cur = (state.interrogateMisses[state.interrogating] || 0) + 1;
+      state.interrogateMisses[state.interrogating] = cur;
+      if (cur >= 3) {
+        state.interrogateMisses[state.interrogating] = 0;
+        chat.push({ role: "hint", content: "（灰羽低声道）换个更直接的说法再问一次。" });
+      }
+    }
+    renderImmerse();
+    const input = document.getElementById("interrogateInput");
+    if (input) input.focus();
+  }
+
   function renderInvestigate() {
     const s = script();
     const actionBtns = s.actions.map(function (a) {
@@ -937,6 +1081,14 @@
       save();
       if (state.collected.length) window.Achievements.unlock("first_clue");
       if (state.collected.length >= s.clues.length) window.Achievements.unlock("all_clues");
+      const linked = (script().interrogables || []).find(function (i) { return i.unlockAction === a.id; });
+      if (linked) {
+        state.interrogating = linked.id;
+        if (!state.interrogateChats[linked.id]) state.interrogateChats[linked.id] = [];
+        if (state.interrogateMisses[linked.id] == null) state.interrogateMisses[linked.id] = 0;
+        renderImmerse();
+        return;
+      }
       renderImmerse();
       const names = newClues.map(function (cid) {
         return "「" + s.clues.find(function (c) { return c.id === cid; }).name + "」";
@@ -1142,6 +1294,10 @@
       showSettings();
     } else if (action === "close-settings") {
       closeSettings();
+    } else if (action === "hint") {
+      openHint();
+    } else if (action === "close-hint") {
+      closeHint();
     } else if (action === "background-gallery") {
       openBackgroundGallery();
     } else if (action === "close-background-gallery") {
@@ -1209,6 +1365,11 @@
       checkClosing();
     } else if (action === "closing-back") {
       setPhase("immerse");
+    } else if (action === "interrogate-send") {
+      submitInterrogate();
+    } else if (action === "interrogate-end") {
+      state.interrogating = null;
+      renderImmerse();
     } else if (action === "act") {
       doAction(el.dataset.act);
     } else if (action === "deduce") {
@@ -1266,6 +1427,21 @@
     if (e.key === "Enter" && !e.shiftKey && e.target.id === "immerseInput") {
       e.preventDefault();
       submitImmerse();
+    }
+    if (e.key === "Enter" && !e.shiftKey && e.target.id === "interrogateInput") {
+      e.preventDefault();
+      submitInterrogate();
+    }
+  });
+
+  document.addEventListener("change", function (e) {
+    if (e.target.id === "interrogateSelect") {
+      state.interrogating = e.target.value || null;
+      if (state.interrogating && !state.interrogateChats[state.interrogating]) state.interrogateChats[state.interrogating] = [];
+      if (state.interrogating && state.interrogateMisses[state.interrogating] == null) state.interrogateMisses[state.interrogating] = 0;
+      renderImmerse();
+      const input = document.getElementById("interrogateInput");
+      if (input) input.focus();
     }
   });
 

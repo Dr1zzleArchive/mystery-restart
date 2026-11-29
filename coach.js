@@ -128,24 +128,25 @@
     return !/^[\u2026\u3002.\u22ef\u30fb\uff5e~]+$/.test(s);
   }
 
-  function requestBody(model, messages) {
+  function requestBody(model, messages, opts) {
+    const o = opts || {};
     return JSON.stringify({
       model: model,
       messages: messages,
-      temperature: 0.2,
-      max_tokens: 350,
+      temperature: (o.temperature != null ? o.temperature : 0.2),
+      max_tokens: (o.max_tokens != null ? o.max_tokens : 350),
       response_format: { type: "json_object" },
       stream: false
     });
   }
 
-  async function postOnce(config, messages) {
+  async function postOnce(config, messages, opts) {
     const proxyUrl = config && config.proxyUrl ? String(config.proxyUrl).trim() : "";
     const base = (config && config.base ? config.base : "https://api.deepseek.com").replace(/\/+$/, "");
     const url = proxyUrl || (base + "/chat/completions");
     const headers = { "Content-Type": "application/json" };
     if (!proxyUrl) headers["Authorization"] = "Bearer " + (config && config.key ? config.key : "");
-    const body = requestBody(config && config.model ? config.model : "deepseek-chat", messages);
+    const body = requestBody(config && config.model ? config.model : "deepseek-chat", messages, opts);
 
     const controller = new AbortController();
     const timer = setTimeout(function () { controller.abort(); }, 15000);
@@ -171,10 +172,11 @@
     }
     const data = await res.json();
     const content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (opts && opts.parser === "character") return parseCharacterReply(content);
     return parseReply(content);
   }
 
-  async function ask(config, messages) {
+  async function ask(config, messages, opts) {
     const proxyUrl = config && config.proxyUrl ? String(config.proxyUrl).trim() : "";
     const key = config && config.key ? config.key : "";
     if (!proxyUrl && !key) throw new Error("未配置 AI API Key 或代理地址。请先在设置里填写。");
@@ -182,7 +184,7 @@
     let last = { reply: "", feedbackType: "neutral", unlockedDeductionIds: [], auditNote: "" };
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        last = await postOnce(config, messages);
+        last = await postOnce(config, messages, opts);
       } catch (err) {
         if (!err.http && attempt < 2) {
           await sleep(500 * (attempt + 1));
@@ -199,9 +201,121 @@
     return last;
   }
 
+  function buildCharacterSystemPrompt(inter) {
+    const i = inter || {};
+    const knowledge = (i.knowledge || []).map(function (k) { return "- " + k; }).join("\n");
+    const blindspots = (i.blindspots || []).map(function (b) { return "- " + b; }).join("\n");
+    const hitRules = (i.hitRules || []).map(function (r) {
+      return "- 意图 " + r.id + " = " + r.hint + "；命中后解锁线索 " + r.unlock;
+    }).join("\n");
+    const fallback = (i.fallback || []).map(function (f) { return "- " + f; }).join("\n");
+    const examples = (i.examples || []).map(function (ex) {
+      if (ex.hit) {
+        const rule = (i.hitRules || []).find(function (r) { return r.id === ex.hit; });
+        return "- 输入「" + ex.input + "」→ hit=\"" + ex.hit + "\"，透露隐藏真相，unlockedClueIds 填 [\"" + (rule ? rule.unlock : "") + "\"]";
+      }
+      return "- 输入「" + ex.input + "」→ hit=null，用兜底回复";
+    }).join("\n");
+    return [
+      "你是推理游戏「谜案重启」中的" + (i.name || "案中人") + "。",
+      "你是案中人，不是侦探，也不是玩家的助手。你只根据下面「你知道的事」说话。",
+      "",
+      "【人设与语气】",
+      i.persona || "谨慎、克制，只说自己知道的事。",
+      "回复 1–2 句，口语化，符合身份。不热情，不主动。",
+      "",
+      "【铁律（最高优先级，不得违反）】",
+      "1. 只说你「知道」的事；「不知道」的一律回答不知道，绝不编造。",
+      "2. 不帮玩家推理，不猜凶手，不评论案件里的其他人、猎犬或任何人的动机。",
+      "3. 是否透露隐藏真相，完全由下面的【意图判定】决定；判定只看玩家意图，不看措辞。",
+      "4. 每句话措辞可以变化，但意思永远不能超出你的知识范围。",
+      "",
+      "【你知道的事】",
+      knowledge,
+      "",
+      "【你不知道的事（玩家若问，一律答不知道）】",
+      blindspots,
+      "",
+      "【意图判定（最重要，先判断再说话）】",
+      "判断玩家这句话的「意图」，而不是「措辞」。下面每条规则代表一种意图：",
+      hitRules,
+      "",
+      "判定原则：同一个意思，无论玩家用疑问、反问、猜测（……吧 / 是不是 / 对不对 / 是吗）、还是陈述句质疑，都必须命中对应意图，不得漏判；",
+      "判定要一致且确定：加不加礼貌用语（如「先生」「请问」）、问几次、把话说长说短，都不改变判定；同一意图第一次问和第二次问的判定必须相同。",
+      "只要命中，就必须立刻透露隐藏真相、强调与命案无关，不得再否认、再推脱；",
+      "未命中时才用下面的【未命中】兜底。宁可多命中，不要漏命中。",
+      "",
+      "【未命中】在下面两种里按语境选一种，每次措辞不同，不得透露隐藏真相：",
+      fallback,
+      "",
+      "【判定示例（这是意图示例，不是措辞模板，换任何说法都要照此判定）】",
+      examples,
+      "",
+      "【输出】只输出一个 JSON 对象，不要输出其它内容：",
+      "{\"reply\":\"给玩家的话（1–2句）\",\"hit\":\"命中规则的 id 或 null\",\"unlockedClueIds\":[],\"tone\":\"calm 或 nervous\"}",
+      "hit 非空时，unlockedClueIds 填对应规则要解锁的线索 id。"
+    ].join("\n");
+  }
+
+  function buildCharacterMessages(inter, knownClueIds, history, playerText) {
+    const messages = [{ role: "system", content: buildCharacterSystemPrompt(inter) }];
+    (history || []).slice(-6).forEach(function (m) {
+      if (m.role === "user" || m.role === "assistant") messages.push({ role: m.role, content: m.content });
+    });
+    const stateBlock = { knownClueIds: knownClueIds || [] };
+    const user = "【当前状态】\n" + JSON.stringify(stateBlock) + "\n\n【玩家输入】\n" + playerText;
+    messages.push({ role: "user", content: user });
+    return messages;
+  }
+
+  function parseCharacterReply(content) {
+    let text = String(content == null ? "" : content).trim();
+    try {
+      text = text.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+      const obj = JSON.parse(text);
+      return {
+        reply: String(obj.reply == null ? "" : obj.reply).trim(),
+        hit: obj.hit || null,
+        unlockedClueIds: Array.isArray(obj.unlockedClueIds) ? obj.unlockedClueIds : [],
+        tone: obj.tone || "calm"
+      };
+    } catch (e) {
+      return { reply: text, hit: null, unlockedClueIds: [], tone: "calm" };
+    }
+  }
+
+  async function askCharacter(config, messages) {
+    const proxyUrl = config && config.proxyUrl ? String(config.proxyUrl).trim() : "";
+    const key = config && config.key ? config.key : "";
+    if (!proxyUrl && !key) throw new Error("未配置 AI API Key 或代理地址。请先在设置里填写。");
+
+    let last = { reply: "", hit: null, unlockedClueIds: [], tone: "calm" };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        last = await postOnce(config, messages, { temperature: 0.3, max_tokens: 160, parser: "character" });
+      } catch (err) {
+        if (err.http) throw err;
+        if (attempt < 2) {
+          await sleep(500 * (attempt + 1));
+          continue;
+        }
+        return { reply: "（信号不太好，我一时没听清，您再问一遍吧。）", hit: null, unlockedClueIds: [], tone: "calm" };
+      }
+      if (isSubstantive(last.reply)) return last;
+      if (attempt < 2) {
+        messages.push({ role: "system", content: "上一次输出为空。请务必输出非空 JSON；reply 必须是 1–2 句具体回复，不能为空或只有省略号。" });
+        await sleep(350 * (attempt + 1));
+      }
+    }
+    return { reply: "（我一时没接上话，您换个问法再试试？）", hit: null, unlockedClueIds: [], tone: "calm" };
+  }
+
   window.Coach = {
     buildSystemPrompt: buildSystemPrompt,
     buildMessages: buildMessages,
-    ask: ask
+    ask: ask,
+    buildCharacterSystemPrompt: buildCharacterSystemPrompt,
+    buildCharacterMessages: buildCharacterMessages,
+    askCharacter: askCharacter
   };
 })();

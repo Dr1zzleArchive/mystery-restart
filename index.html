@@ -93,6 +93,10 @@
     <span class="nb-tab-text">笔记</span>
     <span id="nbCount" class="nb-count" hidden></span>
   </button>
+  <button id="hintToggle" class="nb-tab hint-tab" type="button" data-action="hint" title="通关提示（测试用）">
+    <span class="nb-tab-icon" aria-hidden="true">?</span>
+    <span class="nb-tab-text">提示</span>
+  </button>
   <aside id="notebook" class="notebook" aria-label="侦探笔记" hidden>
     <header class="nb-head">
       <div>
@@ -124,6 +128,16 @@
     <ol id="nbList" class="nb-list"></ol>
     <div id="nbToast" class="nb-toast" role="status" hidden></div>
     <p class="nb-foot">笔记自动保存在当前浏览器中。</p>
+  </aside>
+  <aside id="hintPanel" class="hint-drawer" aria-label="通关提示" hidden>
+    <header class="nb-head">
+      <div>
+        <strong>通关流程</strong>
+        <small>测试用 · 查看答案</small>
+      </div>
+      <button type="button" class="icon-button" data-action="close-hint" aria-label="关闭" title="关闭">×</button>
+    </header>
+    <p id="hintText" class="hint-text"></p>
   </aside>
   <section id="welcomeScreen" class="welcome-screen" aria-labelledby="welcomeTitle" hidden>
     <div class="welcome-backdrop"></div>

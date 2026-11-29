@@ -2,6 +2,27 @@
 
 最新的更新写在最上面。版本号遵循 `vMAJOR.MINOR.PATCH`，规范见 `AGENTS.md`。
 
+## [v0.3.0] - 2026-11-29
+
+### Added
+
+- 盘问模式：新增第二条 AI 对话通道，玩家可自由打字盘问案件人物，问到关键问题才解锁口供线索（`coach.js` 新增 `buildCharacterSystemPrompt` / `buildCharacterMessages` / `askCharacter`；`data.js` 新增 `interrogables` 字段）。
+- 沉浸推理改为两列布局：左侧调查行动 + 线索背包，右侧推理进度 + 盘问 + 推理对谈，对话框置顶全宽。
+- 通关提示抽屉：右侧「提示」按钮，确认后展示当前案件的完整通关流程（`walkthrough` 字段）。
+- 选关卡片显示「预计游玩 X–Y 分钟」（按文本量 / 行动数 / 盘问人数 / 推理条数 / 拼图空数 / 题目数估算）。
+- 两个新关卡：白衣女人·法衣室的空白（`whitewoman_s1`）、无惨·筑地河岸的无名尸（`muzan_01`）。
+
+### Changed
+
+- 猎犬案、珊瑚扇坠案完整迁移到盘问模式：口供类线索由「点击对话直接获得」改为「盘问问出」；新增 k10 / k11 等线索，并补齐 `interrogables` 与 `walkthrough`。
+- 标准化改编流程加入盘问规范：`tools/ai-pipeline/06-case-package.md` 由「三件套」扩为「四件套」，新增 `interrogables` 字段规范与硬规则；`PROMPTS_AND_GUIDELINES.md` 增加盘问方针。
+- `TECH.md` 新增「盘问」章节。
+
+### Fixed
+
+- 盘问命中判定改为意图判定，并加硬规则：加礼貌语（如「先生」）、换说法、问几次，判定都必须一致。
+- 盘问卡死：新增「……我在想」占位、网络超时友好兜底、历史消息过滤，避免静默无响应。
+
 ## [v0.2.1] - 2026-11-11
 
 ### Fixed
