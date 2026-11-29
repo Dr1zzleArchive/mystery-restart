@@ -241,7 +241,7 @@ window.SCRIPTS = [
       deductions: [
         { id: "D1", text: "存在一条真实的大型猎犬，并被涂上磷光伪装", basis: ["k1", "k6"] },
         { id: "D2", text: "查尔斯爵士是被信约到小门边，并在那里受惊逃跑", basis: ["k2", "k4"] },
-        { id: "D3", text: "有人偷走亨利爵士的旧靴子，准备让猎犬继续作案", basis: ["k7", "k9"] },
+        { id: "D3", text: "有人偷走亨利爵士的旧靴子，准备让猎犬继续作案", basis: ["k7", "k10"] },
         { id: "D4", text: "斯台普顿是巴斯克维尔家族后代，有继承动机，并策划了约见", basis: ["k8", "k9"] }
       ],
       redHerrings: [
@@ -651,10 +651,10 @@ window.SCRIPTS = [
       pi: { name: "皮熊", voice: "low" }
     },
     characters: [
-      { id: "c1", name: "毕氏", title: "杨大成之妻", motive: "与皮熊私通，想摆脱丈夫", alibi: "自称案发当夜在家，丈夫“心疼暴病”而亡", aliases: ["毕氏娘子", "杨毕氏", "杨大成之妻"] },
-      { id: "c2", name: "皮熊", title: "马贩头", motive: "与毕氏私通，怕奸情败露", alibi: "自称当夜在外贩马，无人佐证", aliases: ["皮熊儿", "马贩头", "马贩"] },
-      { id: "c3", name: "柳氏", title: "皮熊之妻", motive: "怨恨丈夫外遇，与吕佩私通", alibi: "与杨大成之死无关，只是转手了扇坠", aliases: ["柳氏娘子"] },
-      { id: "c4", name: "吕佩", title: "柳氏的情夫", motive: "贪财收下扇坠", alibi: "与杨大成之死无关，只是佩戴了扇坠", aliases: [] }
+      { id: "c1", name: "毕氏", title: "杨大成之妻", motive: "丈夫暴毙后不见悲伤，似有隐情", alibi: "自称案发当夜在家，丈夫“心疼暴病”而亡", aliases: ["毕氏娘子", "杨毕氏", "杨大成之妻"] },
+      { id: "c2", name: "皮熊", title: "马贩头", motive: "与杨大成之妻过从甚密", alibi: "自称当夜在外贩马，无人佐证", aliases: ["皮熊儿", "马贩头", "马贩"] },
+      { id: "c3", name: "柳氏", title: "皮熊之妻", motive: "对丈夫皮熊满腹怨气", alibi: "与杨大成之死无直接关系", aliases: ["柳氏娘子"] },
+      { id: "c4", name: "吕佩", title: "县里的后生", motive: "收下了一枚来路不明的扇坠", alibi: "与杨大成之死无关，只是佩戴了扇坠", aliases: [] }
     ],
     clues: [
       { id: "k1", name: "珊瑚扇坠", text: "缎商匡天佑交给杨大成的一枚珊瑚扇坠，重一两八钱，是去缎店取货的凭证。" },
@@ -923,7 +923,7 @@ window.SCRIPTS = [
     },
     characters: [
       { id: "c1", name: "范杜森教授", title: "被关押的“思考机器”", motive: "证明逻辑可以克服看似不可能的物理限制", alibi: "越狱时人就在第13号牢房里", aliases: ["范杜森", "思考机器", "van dusen"] },
-      { id: "c2", name: "哈奇", title: "记者，范杜森的熟人", motive: "新闻价值，以及两人之间的信任", alibi: "在监狱外围活动，负责外部接应", aliases: ["哈钦森·哈奇", "hutchinson hatch", "hatch", "哈气", "哈其"] },
+      { id: "c2", name: "哈奇", title: "记者，范杜森的熟人", motive: "新闻价值，以及两人之间的信任", alibi: "案发前后一直在监狱附近活动", aliases: ["哈钦森·哈奇", "hutchinson hatch", "hatch", "哈气", "哈其"] },
       { id: "c3", name: "兰塞姆博士", title: "挑战发起人之一", motive: "想验证或反驳范杜森的理论", alibi: "参与制定实验条件，未参与越狱", aliases: ["兰塞姆", "ransome"] },
       { id: "c4", name: "菲尔丁", title: "参与挑战的科学家", motive: "同意把范杜森送进监狱", alibi: "参与制定实验条件，未参与越狱", aliases: ["菲尔丁", "fielding"] },
       { id: "c5", name: "监狱长", title: "Chisholm 监狱管理者", motive: "维护监狱安全，证明没人能逃出去", alibi: "多次被范杜森误导，不是共犯", aliases: ["监狱长", "warden"] }
@@ -1156,7 +1156,7 @@ window.SCRIPTS = [
     cover: "05",
     immersive: true,
     summary: "白衣女人知道一个秘密，却被珀西瓦尔爵士关进了疯人院。你来到韦尔明亨的老教堂，在法衣室的结婚登记簿里，也许就藏着那个秘密——几十年前的一页空白。",
-    victim: "（本案无死者；秘密关乎珀西瓦尔爵士的继承权）",
+    victim: "（本案无死者；秘密藏在一份教堂登记簿里）",
     speakers: {
       narr: { name: "", voice: null },
       guide: { name: "灰羽", voice: "guide" },
@@ -1166,8 +1166,8 @@ window.SCRIPTS = [
       percival: { name: "珀西瓦尔爵士", voice: "low" }
     },
     characters: [
-      { id: "c1", name: "珀西瓦尔爵士", title: "从男爵（伪）", motive: "守住继承来的爵位与庄园", alibi: "结局时深夜潜入法衣室，死于大火", aliases: ["珀西瓦尔", "格莱德", "从男爵"] },
-      { id: "c2", name: "凯瑟里克太太", title: "安妮的母亲", motive: "曾收下封口费", alibi: "与珀西瓦尔有秘密往来，被镇上人议论", aliases: ["凯瑟里克"] }
+      { id: "c1", name: "珀西瓦尔爵士", title: "从男爵", motive: "极力掩盖一段陈年往事", alibi: "对教堂登记簿的事讳莫如深", aliases: ["珀西瓦尔", "格莱德", "从男爵"] },
+      { id: "c2", name: "凯瑟里克太太", title: "安妮的母亲", motive: "与珀西瓦尔有过一笔旧账", alibi: "与珀西瓦尔有旧怨，被镇上人议论", aliases: ["凯瑟里克"] }
     ],
     clues: [
       { id: "k1", name: "珀西瓦尔的年龄", text: "珀西瓦尔爵士约四十五岁，推算生于一八〇四年前后。" },
@@ -1330,7 +1330,7 @@ window.SCRIPTS = [
     cover: "06",
     immersive: true,
     summary: "明治二十二年七月，东京筑地。河岸边躺着一具伤痕累累的无名男尸，身上连一样能证明身份的东西都没有。老侦探谷间田断定是一群赌徒所为，可你跟着新人侦探大鞆，偷偷从死者手里取走了另外三根头发——真相，也许就藏在这几根头发里。",
-    victim: "陈金起（无名男尸，左脸有痣）",
+    victim: "无名男尸（身份待查，左脸有痣）",
     speakers: {
       narr: { name: "", voice: null },
       guide: { name: "灰羽", voice: "guide" },
@@ -1341,8 +1341,8 @@ window.SCRIPTS = [
       vendor: { name: "清国小贩", voice: "mid" }
     },
     characters: [
-      { id: "c1", name: "陈施宁", title: "清国商人", motive: "弟弟陈金起偷钱并与阿绺私奔", alibi: "案发后关店，从横滨乘船逃往上海", aliases: ["施宁", "陈姓商人", "白发商人"] },
-      { id: "c2", name: "阿绺", title: "冰店女工", motive: "与陈金起私通", alibi: "事发后失踪", aliases: ["卷发女人", "冰店女工"] }
+      { id: "c1", name: "陈施宁", title: "清国商人", motive: "自称与死者素不相识", alibi: "案发后突然关店，不知所踪", aliases: ["施宁", "陈姓商人", "白发商人"] },
+      { id: "c2", name: "阿绺", title: "冰店女工", motive: "与一位清国客人相熟", alibi: "事发后失踪", aliases: ["卷发女人", "冰店女工"] }
     ],
     clues: [
       { id: "k1", name: "认尸告示", text: "男尸伤痕累累，衣着讲究却无随身物品，左脸有一粒黑痣。" },
@@ -1541,8 +1541,8 @@ window.SCRIPTS = [
     difficulty: "进阶",
     cover: "07",
     immersive: true,
-    summary: "一八五〇年秋，你从海难中生还，回到英国。你深爱的人劳娜·格莱德夫人已在七月病逝，葬在她母亲墓旁。黄昏时，你在墓前遇到一个戴面纱的女人——她揭开面纱，那是劳娜。可医生签了死亡证明，乡亲们参加了葬礼，墓碑上刻着她的名字。现在，你要证明她还活着。",
-    victim: "表面死者劳娜·格莱德夫人；墓中实为安妮·凯瑟里克（无谋杀）",
+    summary: "一八五〇年秋，你从海难中生还，回到英国。你深爱的人劳娜·格莱德夫人，据说已经在七月病逝，葬在她母亲墓旁。可黄昏时分，一个戴面纱的女人走到墓前，揭开了面纱——那是劳娜。医生签了死亡证明，乡亲们参加了葬礼，墓碑上刻着她的名字，所有人都在说她已经死了。现在，你必须查出：这场葬礼到底葬的是谁，谁又在其中做了手脚。",
+    victim: "表面死者：劳娜·格莱德夫人（官方称七月病逝，其死亡存疑）",
     speakers: {
       narr: { name: "", voice: null },
       guide: { name: "灰羽", voice: "guide" },
@@ -1553,10 +1553,10 @@ window.SCRIPTS = [
       clerk: { name: "律师基尔", voice: "mid" }
     },
     characters: [
-      { id: "c1", name: "安妮·凯瑟里克", title: "白衣女人", motive: "与劳娜同父异母、长得极像", alibi: "心脏有病，已于七月二十五日死去", aliases: ["安妮", "凯瑟里克", "白衣女人"] },
-      { id: "c2", name: "劳娜·格莱德夫人", title: "真正的格莱德夫人", motive: "被调换身份", alibi: "被灌药后送进疯人院", aliases: ["劳娜", "格莱德夫人", "劳娜·格莱德"] },
-      { id: "c3", name: "福斯科伯爵", title: "意大利贵族", motive: "谋取遗赠给妻子的钱", alibi: "调换计划的主谋", aliases: ["福斯科", "伯爵", "福斯科伯爵"] },
-      { id: "c4", name: "珀西瓦尔·格莱德爵士", title: "从男爵", motive: "谋取劳娜的财产", alibi: "只通过信件出现", aliases: ["珀西瓦尔", "格莱德爵士"] }
+      { id: "c1", name: "安妮·凯瑟里克", title: "白衣女人", motive: "与劳娜同父异母、长得极像", alibi: "心脏有病，下落不明", aliases: ["安妮", "凯瑟里克", "白衣女人"] },
+      { id: "c2", name: "劳娜·格莱德夫人", title: "被称作「已故」的格莱德夫人", motive: "声称自己就是劳娜", alibi: "记忆混乱，只记得零碎片段", aliases: ["劳娜", "格莱德夫人", "劳娜·格莱德"] },
+      { id: "c3", name: "福斯科伯爵", title: "意大利贵族", motive: "对劳娜之死表现得过分热心", alibi: "自称对劳娜病逝的细节并不清楚", aliases: ["福斯科", "伯爵", "福斯科伯爵"] },
+      { id: "c4", name: "珀西瓦尔·格莱德爵士", title: "从男爵", motive: "劳娜之死的直接受益者", alibi: "自称案发时人在汉普郡，仅通过信件联系", aliases: ["珀西瓦尔", "格莱德爵士"] }
     ],
     clues: [
       { id: "k1", name: "墓碑", text: "纪念劳娜·格莱德夫人，卒于一八五〇年七月。" },

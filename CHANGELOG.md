@@ -2,6 +2,21 @@
 
 最新的更新写在最上面。版本号遵循 `vMAJOR.MINOR.PATCH`，规范见 `AGENTS.md`。
 
+## [v0.4.1] - 2026-11-29
+
+### Fixed
+
+- 修复多处「开场剧透」：珊瑚扇坠、第13号牢房、白衣女人·法衣室的空白、无惨四个案件的嫌疑人表（motive / alibi）不再在开局写出私通、外部接应、封口费、逃亡、结局等隐藏事实；身份谜题的 victim 字段改为「待查 / 表面死者」。
+- 猎犬案 D3 推理依据由 k7+k9 修正为 k7+k10，把「旧靴子的气味」接回推理链。
+
+### Changed
+
+- 改编提示词新增「开场不剧透 + 信息揭示曲线」硬规则：subtitle / summary / victim / characters / 初始线索都不得写出真相（STEP1_DESIGN、STEP2_PACKAGE、06-case-package、PROMPTS_AND_GUIDELINES）。
+
+### Added
+
+- 新增《关卡设计、逻辑闭环与玩家体验审查规范》（`tools/ai-pipeline/关卡设计审查规范.md`），作为所有关卡设计与审查的权威依据。
+
 ## [v0.4.0] - 2026-11-29
 
 ### Added
