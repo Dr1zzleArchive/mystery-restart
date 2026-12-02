@@ -139,7 +139,8 @@ closing:
 ## 10. 部署架构
 
 - **GitHub Pages**：`https://dr1zzlearchive.github.io/mystery-restart/`，`.github/workflows/pages.yml` 静态部署，打包时给 js/css 追加 commit 短哈希（`?v=…`）绕过 CDN 缓存。
-- **腾讯云 COS（国内）**：`https://mystertyrestart-1369344703.cos-website.ap-guangzhou.myqcloud.com/`，`.github/workflows/cos.yml` 自动同步。
+- **腾讯云 CloudBase 静态托管（国内主入口，新）**：从 GitHub 部署。仓库内含 `package.json`（`npm run build`）、`scripts/build-dist.js`（把可部署文件收集到 `dist/` 并注入 `?v=短哈希`）、`cloudbaserc.json`（CloudBase Framework 配置）。CloudBase 侧构建命令 `npm run build`，部署命令 `tcb hosting deploy ./dist /mystery-restart -e mysteryrestart-d0gxy0ckvce06238d`。
+- **腾讯云 COS（旧国内通道，保留）**：`https://mystertyrestart-1369344703.cos-website.ap-guangzhou.myqcloud.com/`，`.github/workflows/cos.yml` 自动同步。
 - **腾讯云 SCF 代理**：`https://1369344703-hs643kfgxn.ap-guangzhou.tencentscf.com`，供前端调用 DeepSeek。
 
 ## 11. 效果评测方法

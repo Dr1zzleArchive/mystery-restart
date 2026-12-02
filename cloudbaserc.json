@@ -1,0 +1,17 @@
+{
+  "envId": "mysteryrestart-d0gxy0ckvce06238d",
+  "version": "2.0",
+  "framework": {
+    "name": "mystery-restart",
+    "plugins": {
+      "website": {
+        "use": "@cloudbase/framework-plugin-website",
+        "inputs": {
+          "outputPath": "dist",
+          "cloudPath": "/mystery-restart",
+          "buildCommand": "npm run build"
+        }
+      }
+    }
+  }
+}

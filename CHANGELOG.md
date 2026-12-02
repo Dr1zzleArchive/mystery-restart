@@ -2,6 +2,16 @@
 
 最新的更新写在最上面。版本号遵循 `vMAJOR.MINOR.PATCH`，规范见 `AGENTS.md`。
 
+## [v0.4.2] - 2026-12-02
+
+### Added
+
+- 新增 CloudBase 静态托管的构建配置：`package.json`（`npm run build`）、`scripts/build-dist.js`（把可部署文件收集到 `dist/` 并注入 `?v=短哈希`）、`cloudbaserc.json`（CloudBase Framework 配置）。
+
+### Changed
+
+- 部署架构新增腾讯云 CloudBase 静态托管作为国内主入口；原 COS 通道保留为旧入口。
+
 ## [v0.4.1] - 2026-11-29
 
 ### Fixed

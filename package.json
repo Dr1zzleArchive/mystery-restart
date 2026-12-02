@@ -1,0 +1,8 @@
+{
+  "name": "mystery-restart",
+  "private": true,
+  "description": "谜案重启 - 纯前端网页文字推理游戏（CloudBase 静态托管构建）",
+  "scripts": {
+    "build": "node scripts/build-dist.js"
+  }
+}
