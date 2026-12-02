@@ -642,6 +642,58 @@
       '<strong>' + title + '</strong><span>' + text + '</span></button>';
   }
 
+  const CASE_EN = {
+    hound_01: "THE HOUND OF THE BASKERVILLES",
+    letter_01: "THE PURLOINED LETTER",
+    sxy_01: "THE CORAL PENDANT",
+    cell13_01: "THE PROBLEM OF CELL 13",
+    whitewoman_s1: "THE WOMAN IN WHITE",
+    muzan_01: "THE NAMELESS CORPSE",
+    whitewoman_m1: "THE NAME ON THE GRAVE"
+  };
+
+  function asciiBox(title) {
+    const t = String(title || "CASE FILE");
+    const inner = Math.max(t.length + 4, 22);
+    const pad = " ".repeat(Math.max(inner - t.length - 4, 0));
+    return "╔" + "═".repeat(inner) + "╗\n" +
+      "║  " + t + pad + "  ║\n" +
+      "╚" + "═".repeat(inner) + "╝";
+  }
+
+  function archiveHeaderHtml(title) {
+    const rule = "─────────────────────────────────────";
+    return "✦ " + rule + " ✦\n          档 案 · " + escapeHtml(title) + "\n✦ " + rule + " ✦";
+  }
+
+  function clueGlyph(c) {
+    const n = (c.name || "") + (c.text || "");
+    if (/爪印|足迹|脚印/.test(n)) return "◦◦";
+    if (/烟灰|灰烬|烟/.test(n)) return "﹏﹏";
+    if (/书信|文件|档案|记录|登记|纸条|布条|信/.test(n)) return "▭…";
+    if (/烛|灯|火焰|光/.test(n)) return "┃✦";
+    if (/涂料|磷光|荧光|发光|酸|毒|药/.test(n)) return "◈";
+    if (/靴|鞋|衣|袜|衬衫|布料|纤维/.test(n)) return "◣◢";
+    if (/画像|肖像|相貌/.test(n)) return "╭◉╮";
+    if (/证词|供|口供|证言/.test(n)) return "❝";
+    if (/时间|日期|钟|巡查/.test(n)) return "◷";
+    if (/地点|现场|小屋|沼泽|教堂|牢房|河岸|墓地/.test(n)) return "⌖";
+    if (/钥匙|机关|锁|窗|栏杆/.test(n)) return "⚿";
+    if (/钱|遗产|爵位|财产|金币/.test(n)) return "⬡";
+    return "◈";
+  }
+
+  function clueEntryHtml(c, got) {
+    if (!got) {
+      return '<li class="char-clue locked"><span class="char-clue-head"><span class="char-glyph">?</span> ??? 未收集</span></li>';
+    }
+    return '<li class="char-clue">' +
+      '<div class="char-clue-head"><span class="char-glyph">' + clueGlyph(c) + '</span><strong>' + escapeHtml(c.name) + '</strong>' +
+        '<button type="button" class="clue-note" data-nb-note="' + escapeHtml("【线索】" + c.name + "：" + c.text) + '" title="记入笔记" aria-label="把线索“' + escapeHtml(c.name) + '”记入笔记">＋笔记</button></div>' +
+      '<div class="char-clue-desc">' + escapeHtml(c.text) + '</div>' +
+    '</li>';
+  }
+
   function renderIntro() {
     const s = script();
     const chars = s.characters.map(function (c) {
@@ -652,9 +704,14 @@
       '</div>';
     }).join("");
     app.innerHTML =
-      '<header class="screen-header"><p class="eyebrow">案件导入</p><h2>' + escapeHtml(s.title) + '</h2><p class="muted">' + escapeHtml(s.source) + '</p></header>' +
+      '<header class="screen-header"><p class="eyebrow">案件导入</p><p class="muted">' + escapeHtml(s.source) + '</p></header>' +
+      '<pre class="char-art char-archive-head" role="heading" aria-level="2">' + archiveHeaderHtml(s.title) + '</pre>' +
       '<div id="vnHost" class="vn-host"></div>' +
       '<div id="afterScene" class="reveal" hidden>' +
+        '<div class="char-stamps" aria-hidden="true">' +
+          '<pre class="char-art char-cover">' + asciiBox(CASE_EN[s.id] || "CASE FILE") + '</pre>' +
+          '<pre class="char-art char-seal">' + asciiBox("CASE FILE") + '</pre>' +
+        '</div>' +
         '<section class="panel"><h3>案件概要</h3><p class="story">' + escapeHtml(s.summary) + '</p>' +
           '<p class="victim">被害人：<strong>' + escapeHtml(s.victim) + '</strong></p></section>' +
         '<section class="panel"><h3>嫌疑人</h3><div class="char-grid">' + chars + '</div></section>' +
@@ -683,10 +740,7 @@
     }).join("");
 
     const collected = s.clues.filter(function (c) { return state.collected.indexOf(c.id) >= 0; });
-    const clueItems = collected.map(function (c) {
-      return '<li class="got"><span><strong>' + escapeHtml(c.name) + '</strong> - ' + escapeHtml(c.text) + '</span>' +
-        '<button type="button" class="clue-note" data-nb-note="' + escapeHtml("【线索】" + c.name + "：" + c.text) + '" title="记入笔记" aria-label="把线索“' + escapeHtml(c.name) + '”记入笔记">＋笔记</button></li>';
-    }).join("");
+    const clueItems = collected.map(function (c) { return clueEntryHtml(c, true); }).join("");
     const clueBody = collected.length
       ? '<ul class="clue-list">' + clueItems + '</ul>'
       : '<p class="muted">还没有线索。先去调查行动里问一问、查一查。</p>';
@@ -694,7 +748,7 @@
     const deductions = (s.coach && s.coach.deductions) || [];
     const established = deductions.filter(function (d) { return state.statedDeductions.indexOf(d.id) >= 0; });
     const establishedHtml = established.length
-      ? '<ul class="clue-list">' + established.map(function (d) { return '<li class="got"><span>' + escapeHtml(d.text) + '</span></li>'; }).join("") + '</ul>'
+      ? '<ul class="clue-list">' + established.map(function (d) { return '<li class="got"><span>✦ ' + escapeHtml(d.text) + '</span></li>'; }).join("") + '</ul>'
       : '<p class="muted">还没有成立的推理。把你的判断告诉灰羽，他会帮你确认，或指出还差哪一步。</p>';
 
     const chatHtml = state.aiChat.map(function (m) {
@@ -815,6 +869,7 @@
         '<p class="muted">' + escapeHtml(s.title) + '</p></header>' +
       '<div id="vnHost" class="vn-host"></div>' +
       '<div id="afterScene" class="reveal" hidden>' +
+        '<div class="char-stamps" aria-hidden="true"><pre class="char-art char-seal">' + asciiBox("ARCHIVED") + '</pre></div>' +
         '<section class="panel"><h3>真相一句话</h3><p class="story">' + escapeHtml(s.solution) + '</p></section>' +
         '<div class="actions"><button class="btn primary" data-action="menu">返回选关</button><button class="btn" data-action="retry">重开本案</button><button class="btn" data-action="replay-truth">重看真相</button></div>' +
       '</div>';
@@ -968,7 +1023,15 @@
           return '<div class="immerse-msg ' + cls + '"><span class="immerse-who">' + who + '</span><p>' + escapeHtml(m.content) + '</p></div>';
         }).join("");
         const thinking = aiBusy ? '<div class="immerse-msg guide thinking"><span class="immerse-who">' + escapeHtml(inter.name) + '</span><p><em>……我在想。</em></p></div>' : "";
-        chatBody = '<div id="interrogateChat" class="immerse-chat" aria-live="polite">' + msgs + thinking + '</div>' +
+        const ch = (script().characters || []).find(function (x) { return x.id === inter.id; });
+        const sub = ch ? (ch.title + " · " + ch.alibi) : "盘问对象";
+        const tag = '<pre class="char-art char-tag" aria-hidden="true">' +
+          "◇ " + escapeHtml(inter.name) + "\n" +
+          "│ " + escapeHtml(sub) + "\n" +
+          "└──────────────────────────" +
+          '</pre>';
+        chatBody = tag +
+          '<div id="interrogateChat" class="immerse-chat" aria-live="polite">' + msgs + thinking + '</div>' +
           '<div class="immerse-input">' +
             '<textarea id="interrogateInput" rows="2" placeholder="向' + escapeHtml(inter.name) + '提问……（Enter 发送）"></textarea>' +
             '<div class="immerse-actions">' +
@@ -1053,10 +1116,7 @@
       '</button>';
     }).join("");
     const clueItems = s.clues.map(function (c) {
-      const got = state.collected.indexOf(c.id) >= 0;
-      if (!got) return '<li class="locked"><span class="muted">??? 未收集</span></li>';
-      return '<li class="got"><span><strong>' + escapeHtml(c.name) + '</strong> - ' + escapeHtml(c.text) + '</span>' +
-        '<button type="button" class="clue-note" data-nb-note="' + escapeHtml("【线索】" + c.name + "：" + c.text) + '" title="记入笔记" aria-label="把线索“' + escapeHtml(c.name) + '”记入笔记">＋笔记</button></li>';
+      return clueEntryHtml(c, state.collected.indexOf(c.id) >= 0);
     }).join("");
     app.innerHTML =
       '<header class="screen-header"><p class="eyebrow">调查阶段 · ' + modeName() + '</p><h2>搜证与问询</h2>' +
