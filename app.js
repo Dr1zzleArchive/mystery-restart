@@ -44,11 +44,14 @@
     mode: "easy",
     collected: [],
     doneActions: [],
+    investigationTab: "talk",
+    locationId: null,
     answers: {},
     attempts: {},
     hints: {},
     results: {},
     score: 0,
+    drafts: {},
     aiChat: [],
     statedDeductions: [],
     interrogating: null,
@@ -57,7 +60,21 @@
     closingPlaced: {},
     closingSelected: null,
     closingChecked: false,
-    closingSolved: false
+    closingSolved: false,
+    creator: {
+      facts: [],
+      hypotheses: [],
+      coveredNodeIds: [],
+      chat: [],
+      currentQuestion: "",
+      phase: "setup",
+      mainConflict: "",
+      completionReady: false,
+      compiled: "",
+      compiledTitle: "",
+      busy: false,
+      conflict: null
+    }
   };
 
   const savedCompleted = new Set();
@@ -89,6 +106,9 @@
   let mascotClicks = 0;
   let mascotClickTimer = null;
   let aiBusy = false;
+  let runs = {};
+  let works = [];
+  let storageFailed = false;
   let welcomeStep = 0;
   let welcomeFinish = null;
 
@@ -476,32 +496,33 @@
   }
 
   function save() {
+    const current = state.scriptId ? { ...state, creator: state.phase === "creator" ? { ...state.creator, busy: false } : null } : null;
+    const slot = current && ["creator", "immerse", "closing"].includes(state.phase)
+      ? state.scriptId + (state.phase === "creator" ? ":creator" : ":live") : null;
+    if (slot) runs[slot] = current;
     const payload = {
       completed: Array.from(savedCompleted),
       completedHard: Array.from(completedHard),
-      current: state.scriptId ? {
-        scriptId: state.scriptId,
-        phase: state.phase,
-        mode: state.mode,
-        collected: state.collected,
-        doneActions: state.doneActions,
-        answers: state.answers,
-        attempts: state.attempts,
-        hints: state.hints,
-        results: state.results,
-        score: state.score
-      } : null
+      runs,
+      works,
+      current: slot ? { slot } : current
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      storageFailed = false;
     } catch (e) {
-      // Local file mode can disable storage in some browsers.
+      if (!storageFailed) guide("浏览器无法保存进度，请先复制重要内容再离开。", "thinking", "thinking");
+      storageFailed = true;
     }
   }
 
   function resetCase() {
+    aiBusy = false;
+    state.drafts = {};
     state.collected = [];
     state.doneActions = [];
+    state.investigationTab = "talk";
+    state.locationId = null;
     state.answers = {};
     state.attempts = {};
     state.hints = {};
@@ -516,6 +537,7 @@
     state.closingSelected = null;
     state.closingChecked = false;
     state.closingSolved = false;
+    state.creator = { facts: [], hypotheses: [], coveredNodeIds: [], chat: [], currentQuestion: "", phase: "setup", mainConflict: "", completionReady: false, compiled: "", compiledTitle: "", busy: false, conflict: null };
   }
 
   function resetAnswers() {
@@ -526,6 +548,7 @@
   }
 
   function setPhase(phase) {
+    if (phase !== "immerse") aiBusy = false;
     state.phase = phase;
     save();
     render();
@@ -556,24 +579,30 @@
 
   function render() {
     window.Dialogue.stop();
+    document.body.dataset.phase = state.phase;
     if (state.phase === "menu") renderMenu();
+    else if (state.phase === "mode-select") renderModeSelect();
     else if (state.phase === "intro") renderIntro();
     else if (state.phase === "investigate") renderInvestigate();
     else if (state.phase === "deduce") renderDeduce();
     else if (state.phase === "ending") renderEnding();
     else if (state.phase === "immerse") renderImmerse();
+    else if (state.phase === "creator") renderCreator();
     else if (state.phase === "closing") {
       if (state.closingSolved) renderClosingTruth();
       else renderClosing();
     }
     if (homeTrigger) homeTrigger.hidden = state.phase === "menu";
     document.body.classList.toggle("case-active", state.phase !== "menu");
+    document.body.classList.toggle("creator-active", state.phase === "creator" || state.phase === "mode-select");
+    if (state.phase === "creator" || state.phase === "mode-select") closeHint();
     applyIllustration();
     // Lets the notebook know which case's notes to show.
     document.body.dataset.caseId = state.scriptId || "";
     document.dispatchEvent(new CustomEvent("game:render"));
   }
 
+  let shelfIndex = 0;
   function renderMenu() {
     react("menu");
     const cards = SCRIPTS.map(function (s) {
@@ -595,16 +624,23 @@
     }).join("");
     app.innerHTML =
       '<header class="screen-header">' +
-        '<p class="eyebrow">文学推理</p>' +
-        '<h1>谜案重启</h1>' +
-        '<p class="tagline">用轻量剧本杀的方式，把推理文学改造成可互动的网页体验。</p>' +
+        '<p class="eyebrow">MYSTERY RESTART　 /　 THE LIBRARY</p>' +
+        '<h1>私人藏书馆</h1>' +
+        '<p class="tagline">一桩谜案，两种身份。发现真相，也可以创造真相。</p>' +
       '</header>' +
-      '<section class="intro-strip">' +
-        '<div><strong>读一段故事</strong><span>像视觉小说一样，跟着角色的对白进入原著。</span></div>' +
-        '<div><strong>亲手搜证</strong><span>询问嫌疑人、勘察现场，把线索收进背包。</span></div>' +
-        '<div><strong>写下推理</strong><span>简单模式做选择，困难模式亲自填出真相。</span></div>' +
-      '</section>' +
-      '<div class="card-grid">' + cards + '</div>';
+      '<section class="library" aria-label="选书"></section>' +
+      (works.length ? '<details class="panel work-shelf"><summary>我的作品 · ' + works.length + '</summary>' +
+        works.map(function (w, i) {
+          return '<button class="action" data-action="read-work" data-index="' + i + '"><span>' + escapeHtml(w.title) +
+            '</span><small>' + escapeHtml(w.author + " · " + w.date) + '</small></button>';
+        }).join("") + '</details>' : '') +
+      '<details class="catalog"><summary>全部案件 · ' + SCRIPTS.length + '</summary><div class="card-grid">' + cards + '</div></details>';
+    const shelf = app.querySelector(".library");
+    window.mountLibrary(shelf, SCRIPTS, shelfIndex, select, function (i) {
+      shelfIndex = i;
+      const s = SCRIPTS[i];
+      return [s.difficulty, estimatePlaytime(s), s.source, savedCompleted.has(s.id) ? "已破案" : ""].filter(Boolean).join("　·　");
+    });
   }
 
   function estimatePlaytime(s) {
@@ -631,9 +667,49 @@
       return;
     }
     state.scriptId = id;
+    window.FolioSound.play("page");
+    shelfIndex = SCRIPTS.indexOf(s);
     if (!s.immersive && state.mode === "immerse") state.mode = "easy";
     resetCase();
-    setPhase("intro");
+    setPhase("mode-select");
+  }
+
+  function sceneBanner(s, id, caption) {
+    const scene = s.scenery[id] || s.scenery.manor;
+    return '<header class="case-panorama panorama-' + escapeHtml(id) + '">' +
+      window.scenePrint(id) +
+      '<div><small>1889　/　' + escapeHtml(scene[1]) + '</small><h2>' + escapeHtml(scene[0]) +
+      '</h2><span>' + escapeHtml(caption) + '</span></div></header>';
+  }
+
+  function renderModeSelect() {
+    const s = script();
+    if (!s) return;
+    const live = runs[s.id + ":live"];
+    const creator = runs[s.id + ":creator"];
+    app.innerHTML =
+      (s.scenery ? sceneBanner(s, "manor", s.title + "　·　选择游玩方式") :
+        '<header class="screen-header"><p class="eyebrow">选择游玩方式</p><h2>' + escapeHtml(s.title) + '</h2>' +
+        '<p class="muted">调查与创作进度会分别保存在本浏览器。</p></header>') +
+      '<div class="actions">' +
+        (live ? '<button class="btn primary" data-action="resume-live">' + (live.closingSolved ? "回顾真相" : "继续调查") + '</button>' : '') +
+        (creator && s.creator ? '<button class="btn primary" data-action="resume-creator">继续创作</button>' : '') + '</div>' +
+      '<div class="mode-grid entry-modes">' +
+        '<button class="mode entry-mode" type="button" data-action="start-live">' +
+          '<strong>实时推理' + (live ? " · 重新开始" : "") + '</strong><span>收集线索，和灰羽一起还原真相。</span></button>' +
+        (s.creator ? '<button class="mode entry-mode" type="button" data-action="start-creator">' +
+          '<strong>创作者模式' + (creator ? " · 重新开始" : "") + '</strong><span>从一段开场开始，一次回答一个问题，写出属于你的故事版本。</span></button>' : '') +
+      '</div>' +
+      '<div class="actions"><button class="btn" data-action="menu">返回选关</button></div>';
+    if (s.id === "hound_01") {
+      const cover = app.querySelector("header");
+      cover.className = "moor-cover";
+      cover.innerHTML = '<small>1889　 /　 英格兰 · 德文郡</small><h2>' + escapeHtml(s.title) +
+        '</h2><span>' + CASE_EN[s.id] + '</span>';
+      app.querySelector('[data-action="start-creator"] span').textContent = "从同一桩谜案出发，写下你的真相。";
+    } else {
+      app.querySelector("header").prepend(window.bookArt(s.id));
+    }
   }
 
   function modeButton(mode, title, text) {
@@ -667,6 +743,10 @@
   }
 
   function clueGlyph(c) {
+    if (script().id === "hound_01") {
+      const glyph = window.evidencePrint(c.id);
+      if (glyph) return glyph;
+    }
     const n = (c.name || "") + (c.text || "");
     if (/爪印|足迹|脚印/.test(n)) return "◦◦";
     if (/烟灰|灰烬|烟/.test(n)) return "﹏﹏";
@@ -689,6 +769,7 @@
     }
     return '<li class="char-clue">' +
       '<div class="char-clue-head"><span class="char-glyph">' + clueGlyph(c) + '</span><strong>' + escapeHtml(c.name) + '</strong>' +
+        (script().exploration && state.interrogating ? '<button class="btn small" data-action="attach-clue" data-id="' + escapeHtml(c.id) + '">出示</button>' : '') +
         '<button type="button" class="clue-note" data-nb-note="' + escapeHtml("【线索】" + c.name + "：" + c.text) + '" title="记入笔记" aria-label="把线索“' + escapeHtml(c.name) + '”记入笔记">＋笔记</button></div>' +
       '<div class="char-clue-desc">' + escapeHtml(c.text) + '</div>' +
     '</li>';
@@ -723,21 +804,328 @@
     });
   }
 
+  function enterCreator() {
+    const s = script();
+    if (!s || !s.creator) return;
+    const seed = s.creator.seed;
+    state.creator = {
+      testimony: [],
+      facts: [],
+      hypotheses: [],
+      coveredNodeIds: [],
+      chat: [{ role: "assistant", content: seed.openingNarrative || seed.premise || "" }],
+      currentQuestion: seed.openingQuestion || "你准备从哪里开始追查？",
+      phase: "setup",
+      mainConflict: "",
+      completionReady: false,
+      compiled: "",
+      compiledTitle: "",
+      busy: false,
+      conflict: null
+    };
+    state.drafts = {};
+    setPhase("creator");
+  }
+
+  function nextCreatorId(prefix) {
+    return prefix + "_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
+  }
+
+  function creatorNodeIds(value) {
+    return Array.isArray(value) ? value.map(function (id) { return String(id || "").trim(); }).filter(Boolean) : [];
+  }
+
+  function syncCreatorReadiness(c, seed) {
+    const required = (seed.requiredNodes || []).map(function (n) { return n.id; });
+    const covered = [];
+    c.facts.forEach(function (f) {
+      creatorNodeIds(f.nodeIds).forEach(function (id) {
+        if (required.indexOf(id) >= 0 && covered.indexOf(id) < 0) covered.push(id);
+      });
+    });
+    c.coveredNodeIds = required.filter(function (id) { return covered.indexOf(id) >= 0; });
+    c.completionReady = required.length > 0 &&
+      c.coveredNodeIds.length === required.length &&
+      !(c.conflict && c.conflict.status === "conflict");
+  }
+
+  function writingScenes(seed) {
+    return seed.characters.map(function (ch) {
+      return { name: ch.name, speaker: true, mood: ch.title + " · " + ch.name + "在你面前停下，开口说道——",
+        question: "这时，" + ch.name + "说了什么？" };
+    }).concat(seed.places);
+  }
+
+  function scenePicker(c, seed) {
+    if (!c.scene && !c.facts.length && !c.hypotheses.length && !c.testimony.length) return "";
+    const options = writingScenes(seed).map(function (scene) {
+      return '<option value="' + escapeHtml(scene.name) + '"' + (c.scene && c.scene.name === scene.name ? " selected" : "") + '>' +
+        (scene.speaker ? "人物 · " : "地点 · ") + escapeHtml(scene.name) + '</option>';
+    }).join("");
+    return '<label class="scene-picker">这一笔<select id="creatorScene"' + (c.busy ? " disabled" : "") +
+      '><option value="">继续叙述</option>' + options + '</select></label>';
+  }
+
+  function openWork(w) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "work-reader";
+    const byline = w.author + " · " + w.date + " · " + w.source + " · 灰羽协作";
+    dialog.innerHTML = '<div class="actions"><button class="btn small">导出 TXT</button><button class="btn small">关闭</button></div>' +
+      '<h2>' + escapeHtml(w.title) + '</h2><p class="muted">' + escapeHtml(byline) + '</p><article>' + escapeHtml(w.story) + '</article>';
+    dialog.querySelector("button").onclick = function () {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob(["\uFEFF", w.title, "\n", byline, "\n\n", w.story], { type: "text/plain;charset=utf-8" }));
+      link.download = w.title.replace(/[\\/:*?"<>|]/g, "_") + ".txt";
+      link.click();
+      setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+    };
+    dialog.querySelector("button:last-child").onclick = function () { dialog.close(); };
+    dialog.onclose = function () { dialog.remove(); };
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
+  function renderCreator() {
+    const s = script();
+    if (!s || !s.creator) return;
+    const c = state.creator;
+    save();
+    const chatHtml = c.chat.map(function (m) {
+      const who = m.role === "user" ? escapeHtml(m.scene || "你") : "灰羽";
+      return '<div class="immerse-msg ' + (m.role === "user" ? "user" : "guide") + '"><span class="immerse-who">' + who + '</span><p>' + escapeHtml(m.content) + '</p></div>';
+    }).join("");
+    const thinking = c.busy ? '<div class="immerse-msg guide thinking"><span class="immerse-who">灰羽</span><p><em>……我在想。</em></p></div>' : "";
+    const conflict = c.conflict && c.conflict.status === "conflict"
+      ? '<div class="creator-conflict"><strong>这里出现了一个需要你决定的矛盾：</strong>' + escapeHtml((c.conflict.conflicts || []).join("；")) + '</div>'
+      : "";
+    const hypHtml = c.hypotheses.map(function (h) {
+      return '<li class="creator-item"><span>' + escapeHtml(h.text) + '</span><span class="creator-item-actions">' +
+        '<button type="button" class="btn small" data-action="creator-move" data-kind="hyp" data-id="' + h.id + '" data-to="fact">定为事实</button>' +
+        '<button type="button" class="btn small" data-action="creator-del" data-kind="hyp" data-id="' + h.id + '">删除</button></span></li>';
+    }).join("");
+    const factHtml = c.facts.map(function (f) {
+      return '<li class="creator-item"><span>' + escapeHtml(f.text) + '</span><span class="creator-item-actions">' +
+        '<button type="button" class="btn small" data-action="creator-move" data-kind="fact" data-id="' + f.id + '" data-to="hyp">改为假设</button>' +
+        '<button type="button" class="btn small" data-action="creator-del" data-kind="fact" data-id="' + f.id + '">删除</button></span></li>';
+    }).join("");
+    const compiled = c.compiled
+      ? '<section class="panel"><h3>你的故事</h3>' +
+          (c.compiledTitle ? '<h4>' + escapeHtml(c.compiledTitle) + '</h4>' : "") +
+          '<div class="work-tools"><input aria-label="作品署名" id="workAuthor" maxlength="30" placeholder="署名（默认匿名侦探）" value="' + escapeHtml(c.author || "") + '">' +
+          '<button class="btn" data-action="preview-work">阅读与导出</button><button class="btn primary" data-action="save-work">收藏到我的作品</button></div>' +
+          '<div class="creator-story">' + escapeHtml(c.compiled) + '</div></section>'
+      : "";
+    const finishHint = c.completionReady
+      ? "这个故事已经有了完整的骨架，可以整理成篇。"
+      : "等你写清当晚的因果和结局，灰羽就能为你整理成篇。";
+    const sceneId = s.scenery && c.scene && Object.keys(s.scenery).find(function (id) { return s.scenery[id][0] === c.scene.name; });
+    app.innerHTML =
+      (s.scenery ? sceneBanner(s, sceneId || (c.chat.length === 1 ? "a2" : "manor"), "创作者模式　·　" + (c.scene?.speaker ? c.scene.name : "和灰羽一起写")) :
+        '<header class="screen-header"><h2>一幕一问，写出你的版本</h2></header>') +
+      '<div class="creator-cols">' +
+        '<div class="creator-left">' + conflict +
+          '<section class="panel immerse-panel"><div class="scene-heading"><h3>和灰羽一起写</h3>' + scenePicker(c, s.creator.seed) + '</div>' +
+            '<div id="creatorChat" class="immerse-chat">' + chatHtml + thinking + '</div>' +
+            '<div class="creator-question"><span class="eyebrow">' + (c.scene ? escapeHtml(c.scene.name) : "当前问题") + '</span>' +
+              (c.scene ? '<p>' + escapeHtml(c.scene.mood) + '</p>' : '') +
+              '<h3>' + escapeHtml(c.scene ? c.scene.question : c.currentQuestion) + '</h3></div>' +
+            '<div class="immerse-input"><textarea id="creatorInput" rows="4" placeholder="' +
+              (c.scene && c.scene.speaker ? "直接写下人物的原话，保留为未经证实的证词。" : "写下这一幕……（Enter 发送，Shift+Enter 换行）") + '"' + (c.busy ? " disabled" : "") + '></textarea>' +
+              '<div class="immerse-actions"><button class="btn primary" type="button" data-action="creator-send"' + (c.busy ? " disabled" : "") + '>写下去</button></div>' +
+            '</div>' +
+          '</section>' +
+        '</div>' +
+        '<div class="creator-right">' +
+          '<section class="panel"><h3>故事圣经</h3>' +
+            '<h4>假设（' + c.hypotheses.length + '）</h4><ul class="creator-list">' + (hypHtml || '<li class="muted">还没有假设。</li>') + '</ul>' +
+            (c.testimony.length ? '<h4>证词 · 尚未证实</h4><ul class="creator-list">' + c.testimony.map(function (t) {
+              return '<li class="creator-item"><span>' + escapeHtml(t.text) + '</span><button class="btn small" data-action="creator-del" data-kind="testimony" data-id="' + t.id + '">删除</button></li>';
+            }).join("") + '</ul>' : '') +
+            '<h4>事实（' + c.facts.length + '）</h4><ul class="creator-list">' + (factHtml || '<li class="muted">还没有事实。</li>') + '</ul>' +
+            (c.facts.length ? '<p class="creator-finish-hint muted">' + escapeHtml(finishHint) + '</p>' +
+              '<button class="btn' + (c.completionReady ? " primary" : "") + ' creator-finish" type="button" data-action="creator-finish"' + (c.busy || !c.completionReady ? " disabled" : "") + '>整理成故事</button>' : "") +
+          '</section>' +
+        '</div>' +
+      '</div>' + compiled +
+      '<div class="actions"><button class="btn" data-action="creator-restart">重新开始创作</button><button class="btn" data-action="menu">返回选关</button></div>';
+    const chat = document.getElementById("creatorChat");
+    const input = document.getElementById("creatorInput");
+    input.value = state.drafts[draftKey(input)] || "";
+    if (c.busy) app.querySelectorAll(".creator-item button").forEach(function (b) { b.disabled = true; });
+    if (chat) chat.scrollTop = chat.scrollHeight;
+  }
+
+  function submitCreator(promote) {
+    const c = state.creator;
+    if (c.busy) return;
+    const input = document.getElementById("creatorInput");
+    const text = promote ? promote.text : input.value.trim();
+    if (!text) return;
+    if (!promote) state.drafts[draftKey(input)] = text;
+    c.busy = true;
+    renderCreator();
+    const messages = window.Creator.buildMessages(script().creator, c, [], text, promote);
+    window.Creator.ask({ base: settings.aiBase, key: settings.aiKey, model: settings.aiModel, proxyUrl: settings.proxyUrl }, messages)
+      .then(function (parsed) {
+        if (state.creator === c) handleCreatorReply(parsed, text, promote);
+      })
+      .catch(function (err) {
+        if (state.creator !== c) return;
+        c.busy = false;
+        c.chat.push({ role: "assistant", content: "（出错了）" + (err && err.message ? err.message : "请检查 AI 配置。") });
+        renderCreator();
+      });
+  }
+
+  function handleCreatorReply(parsed, text, promote) {
+    const c = state.creator;
+    c.busy = false;
+    const reply = typeof parsed.player_reply === "string" && parsed.player_reply.trim();
+    const check = parsed.consistency;
+    if (!reply || !check || !["consistent", "underspecified", "conflict"].includes(check.status)) throw new Error("回复不完整，请重试。");
+    if (check.status === "conflict") {
+      c.conflict = { status: "conflict", conflicts: [Array.isArray(check.conflicts) && check.conflicts[0] || "这条设定与前文冲突，尚未写入。"] };
+      c.currentQuestion = "怎样改写这一处，才能和前文对得上？";
+      syncCreatorReadiness(c, script().creator.seed);
+      renderCreator();
+      return;
+    }
+    const scene = !promote && c.scene;
+    const status = scene && scene.speaker ? "testimony" : parsed.canon_status;
+    let item = parsed.new_item && parsed.new_item.text ? String(parsed.new_item.text).trim() : "";
+    if (scene && scene.speaker) item = scene.name + "：「" + text + "」";
+    else if (scene && item) item = "【" + scene.name + "】" + item;
+    if (!["established","provisional","testimony","none"].includes(status) ||
+        (status !== "none" && !item) || (promote && status !== "established")) throw new Error("这次没有确认设定，请重试。");
+    if (status !== "none") {
+      const list = status === "established" ? c.facts : status === "testimony" ? c.testimony : c.hypotheses;
+      if (!list.some(function (x) { return x.text === item; })) {
+        list.push({ id: nextCreatorId("entry"), text: item, nodeIds: list === c.facts ? creatorNodeIds(parsed.new_item.covers_node_ids) : [] });
+      }
+      if (promote) c.hypotheses.splice(c.hypotheses.indexOf(promote), 1);
+      c.compiled = "";
+    }
+    if (!promote) {
+      delete state.drafts[draftKey(document.getElementById("creatorInput"))];
+      if (status !== "none") c.scene = null;
+    }
+    c.chat.push({ role: "user", scene: scene && scene.name, content: promote ? "确认：" + item : text });
+    const options = /还是|或是|或者|是否|是不是|有没有|你可以|[①②]|(?:^|\n)\s*[A-C1-3][.、：]/;
+    c.chat.push({ role: "assistant", content: /[?？]/.test(reply) || options.test(reply) ? "我们先把目光留在这一幕。" : reply });
+    const nextQuestion = String(parsed.next_question || "").trim();
+    c.currentQuestion = /^[^?？\n]+[?？]$/.test(nextQuestion) && !options.test(nextQuestion) &&
+      !/(谁|什么|哪里|如何|为何|怎么|为什么).*(谁|什么|哪里|如何|为何|怎么|为什么)/.test(nextQuestion)
+      ? nextQuestion : "";
+    c.conflict = null;
+    syncCreatorReadiness(c, script().creator.seed);
+    if (!c.currentQuestion) {
+      const missing = script().creator.seed.requiredNodes.find(function (n) { return !c.coveredNodeIds.includes(n.id); });
+      c.currentQuestion = missing ? missing.question.split("？")[0] + "？" : "";
+    }
+    if (c.completionReady) c.currentQuestion = "故事已能成篇。你还想打磨哪处细节？";
+    renderCreator();
+  }
+
+  function creatorMove(kind, id, to) {
+    const c = state.creator;
+    const from = kind === "hyp" ? c.hypotheses : c.facts;
+    const idx = from.findIndex(function (x) { return x.id === id; });
+    if (idx < 0) return;
+    if (to === "fact") return submitCreator(from[idx]);
+    const item = from.splice(idx, 1)[0];
+    c.hypotheses.push({ ...item, nodeIds: [] });
+    refreshEditedStory(c);
+  }
+
+  function refreshEditedStory(c) {
+    c.conflict = null;
+    c.compiled = "";
+    c.currentQuestion = c.facts.length ? "沿着留下的事实，接下来发生了什么？" : script().creator.seed.openingQuestion;
+    syncCreatorReadiness(c, script().creator.seed);
+    renderCreator();
+  }
+
+  function creatorDelete(kind, id) {
+    const c = state.creator;
+    const list = kind === "testimony" ? c.testimony : kind === "hyp" ? c.hypotheses : c.facts;
+    const idx = list.findIndex(function (x) { return x.id === id; });
+    if (idx >= 0) list.splice(idx, 1);
+    refreshEditedStory(c);
+  }
+
+  function creatorFinish() {
+    const c = state.creator;
+    if (c.busy) return;
+    if (!c.completionReady) return;
+    c.busy = true;
+    renderCreator();
+    const messages = window.Creator.buildCompileMessages(script().creator, c);
+    window.Creator.compile({ base: settings.aiBase, key: settings.aiKey, model: settings.aiModel, proxyUrl: settings.proxyUrl }, messages)
+      .then(function (parsed) {
+        if (state.creator !== c) return;
+        if (typeof parsed.story !== "string" || !parsed.story.trim()) throw new Error("没有收到完整故事，请重试。");
+        c.busy = false;
+        c.compiledTitle = String(parsed.title || "").trim();
+        c.date = new Date().toLocaleDateString("zh-CN");
+        c.compiled = String(parsed.story || "").trim() || "（生成失败，请重试）";
+        renderCreator();
+        app.querySelector(".work-tools").scrollIntoView({ block: "center" });
+      })
+      .catch(function (err) {
+        if (state.creator !== c) return;
+        c.busy = false;
+        c.chat.push({ role: "assistant", content: "（生成失败）" + (err && err.message ? err.message : "请检查 AI 配置。") });
+        renderCreator();
+      });
+  }
+
   function immersePose(type) {
     if (type === "challenge" || type === "refuse_spoiler") return { expr: "unimpressed", pose: "unimpressed" };
     if (type === "confirm_partial" || type === "nudge_frontier") return { expr: "thinking", pose: "thinking" };
     return { expr: "neutral", pose: "idle" };
   }
 
-  function renderImmerse() {
-    const s = script();
-    const actionBtns = s.actions.map(function (a) {
+  function discovered(a) {
+    if (a.place && !state.doneActions.includes(a.place)) return false;
+    return a.type === "object" || !a.after || state.doneActions.includes(a.after);
+  }
+
+  function investigationPanel(s) {
+    const visible = s.exploration ? s.actions.filter(discovered) : s.actions;
+    function card(a) {
       const done = state.doneActions.indexOf(a.id) >= 0;
-      return '<button class="action' + (done ? ' done' : '') + '" data-action="act" data-act="' + escapeHtml(a.id) + '">' +
+      const locked = a.after && !state.doneActions.includes(a.after);
+      const parent = s.actions.find(function (p) { return p.id === a.place; });
+      const verb = { talk: "对话", place: "前往", object: "检查" }[a.type] || "搜证";
+      const hint = locked ? "先" + s.actions.find(function (p) { return p.id === a.after; }).label :
+        verb + (parent ? " · " + parent.label : "");
+      return '<button class="action' + (done ? ' done' : '') + '" data-action="act" data-act="' + escapeHtml(a.id) + '"' + (locked ? " disabled" : "") + '>' +
         '<span>' + (done ? '✓ ' : '') + escapeHtml(a.label) + '</span>' +
-        '<small>' + (a.type === "talk" ? "对话" : "搜证") + '</small>' +
+        '<small>' + escapeHtml(hint) + '</small>' +
       '</button>';
+    }
+    function grid(items) {
+      return '<div class="action-grid">' + items.map(card).join("") + '</div>';
+    }
+    if (!s.exploration) return grid(visible);
+    const names = { talk: "人物", place: "地点", object: "物件" };
+    const tab = state.investigationTab;
+    const tabs = Object.keys(names).map(function (type) {
+      const count = visible.filter(function (a) { return a.type === type && !state.doneActions.includes(a.id); }).length;
+      return '<button type="button" data-action="investigation-tab" data-tab="' + type + '" aria-pressed="' + (tab === type) + '">' +
+        names[type] + (count ? '<small> · ' + count + '</small>' : '') + '</button>';
     }).join("");
+    const here = visible.find(function (a) { return a.id === state.locationId; });
+    const nearby = tab === "place" && here ? visible.filter(function (a) { return a.place === here.id; }) : [];
+    const items = visible.filter(function (a) { return a.type === tab && !nearby.includes(a); });
+    return '<div class="investigation-tabs" role="group" aria-label="调查分类，数字为未调查数量">' + tabs + '</div>' +
+      (nearby.length ? '<div class="site-finds"><strong>现场 · ' + escapeHtml(here.label) + '</strong>' + grid(nearby) + '</div>' : '') +
+      (items.length ? grid(items) : '<p class="muted">到地点走一走，发现的物件会记录在这里。</p>');
+  }
+
+  function renderImmerse(previewLocation) {
+    save();
+    const s = script();
 
     const collected = s.clues.filter(function (c) { return state.collected.indexOf(c.id) >= 0; });
     const clueItems = collected.map(function (c) { return clueEntryHtml(c, true); }).join("");
@@ -758,18 +1146,20 @@
     const empty = (!state.aiChat.length && !aiBusy)
       ? '<p class="muted">先去和人物对话、勘察现场，把线索收进背包；想清楚后，可以把两条线索放在一起联想，或者把你的推理写给我。</p>'
       : "";
-    const thinking = aiBusy ? '<div class="immerse-msg guide thinking"><span class="immerse-who">灰羽</span><p><em>……我在想。</em></p></div>' : "";
+    const thinking = aiBusy === "immerseInput" ? '<div class="immerse-msg guide thinking"><span class="immerse-who">灰羽</span><p><em>……我在想。</em></p></div>' : "";
     app.innerHTML =
-      '<header class="screen-header"><p class="eyebrow">沉浸推理 · ' + escapeHtml(s.title) + '</p><h2>搜证、对话、推理</h2>' +
-        '<p class="muted">已收集线索：' + state.collected.length + '/' + s.clues.length + '</p></header>' +
+      (s.scenery ? sceneBanner(s, previewLocation || state.locationId || "manor", "实时推理　·　已收集线索 " + state.collected.length + " / " + s.clues.length) :
+        '<header class="screen-header"><p class="eyebrow">沉浸推理 · ' + escapeHtml(s.title) + '</p><h2>搜证、对话、推理</h2>' +
+        '<p class="muted">已收集线索：' + state.collected.length + '/' + s.clues.length + '</p></header>') +
       '<div id="vnHost" class="vn-host"></div>' +
       '<div class="immerse-cols">' +
         '<div class="immerse-left">' +
-          '<section class="panel"><h3>调查行动</h3><div class="action-grid">' + actionBtns + '</div></section>' +
+          '<section class="panel"><h3>调查行动</h3>' + investigationPanel(s) + '</section>' +
           '<section class="panel"><h3>线索背包（' + collected.length + '）</h3>' + clueBody + '</section>' +
         '</div>' +
         '<div class="immerse-right">' +
           '<section class="panel"><h3>推理进度</h3>' +
+            window.starChart(deductions, state.statedDeductions) +
             '<p class="muted">把你的推理告诉灰羽。推理成立后，真相拼图里对应的空缺才会解锁。</p>' +
             establishedHtml +
           '</section>' +
@@ -788,6 +1178,11 @@
       '</div>' +
       '<div class="actions"><button class="btn" data-action="intro">重看开场</button><button class="btn" data-action="menu">返回选关</button></div>';
     const chat = document.getElementById("immerseChat");
+    app.querySelectorAll("textarea").forEach(function (el) {
+      el.value = state.drafts[draftKey(el)] || "";
+      el.disabled = !!aiBusy;
+    });
+    if (aiBusy) app.querySelectorAll('#interrogateSelect,#evidenceSelect,[data-action="attach-clue"],[data-action="act"],[data-action="investigation-tab"],[data-action="interrogate-end"],[data-action="interrogate-send"]').forEach(function (el) { el.disabled = true; });
     if (chat) chat.scrollTop = chat.scrollHeight;
     const ichat = document.getElementById("interrogateChat");
     if (ichat) ichat.scrollTop = ichat.scrollHeight;
@@ -817,6 +1212,7 @@
   }
 
   function renderClosing() {
+    save();
     const s = script();
     const c = s.closing;
     if (!c) { setPhase("immerse"); return; }
@@ -869,7 +1265,7 @@
         '<p class="muted">' + escapeHtml(s.title) + '</p></header>' +
       '<div id="vnHost" class="vn-host"></div>' +
       '<div id="afterScene" class="reveal" hidden>' +
-        '<div class="char-stamps" aria-hidden="true"><pre class="char-art char-seal">' + asciiBox("ARCHIVED") + '</pre></div>' +
+        '<div class="case-seal">结案 <small>ARCHIVED</small></div>' +
         '<section class="panel"><h3>真相一句话</h3><p class="story">' + escapeHtml(s.solution) + '</p></section>' +
         '<div class="actions"><button class="btn primary" data-action="menu">返回选关</button><button class="btn" data-action="retry">重开本案</button><button class="btn" data-action="replay-truth">重看真相</button></div>' +
       '</div>';
@@ -928,6 +1324,7 @@
     state.closingChecked = true;
     if (ok) {
       state.closingSolved = true;
+      window.FolioSound.play("solved");
       savedCompleted.add(s.id);
       window.Achievements.unlock("first_case");
       save();
@@ -938,6 +1335,32 @@
     }
   }
 
+  function draftKey(el) {
+    if (el.id === "creatorInput" && state.creator.scene) return "creatorInput:" + state.creator.scene.name;
+    return el.id === "interrogateInput" ? el.id + ":" + state.interrogating : el.id;
+  }
+
+  function requestLive(input, text, chat, request, accept, evidence) {
+    const key = draftKey(input);
+    const drafts = state.drafts;
+    drafts[key] = text;
+    aiBusy = key;
+    renderImmerse();
+    request.then(function (parsed) {
+      if (drafts !== state.drafts || aiBusy !== key || state.phase !== "immerse") return;
+      if (typeof parsed.reply !== "string" || !parsed.reply.trim() || /^[…。.\s~]+$/.test(parsed.reply)) throw new Error("未收到回复");
+      delete drafts[key];
+      chat.push({ role: "user", content: evidence ? "【出示：" + evidence.name + "】" + text : text });
+      if (evidence) delete drafts["proof:" + state.interrogating];
+      accept(parsed);
+    }).catch(function () {
+      if (drafts !== state.drafts || aiBusy !== key) return;
+      aiBusy = false;
+      renderImmerse();
+      guide("没收到完整回复。输入已保留，请重新发送。", "thinking", "thinking");
+    });
+  }
+
   function submitImmerse() {
     if (aiBusy) return;
     if (!script().immersive) return;
@@ -945,10 +1368,6 @@
     const text = (input && input.value ? input.value : "").trim();
     if (!text) return;
     const history = state.aiChat.slice();
-    state.aiChat.push({ role: "user", content: text });
-    if (input) input.value = "";
-    aiBusy = true;
-    renderImmerse();
     const messages = window.Coach.buildMessages(
       script().id,
       script().coach,
@@ -958,14 +1377,7 @@
       text,
       state.collected.length >= script().clues.length
     );
-    window.Coach.ask({ base: settings.aiBase, key: settings.aiKey, model: settings.aiModel, proxyUrl: settings.proxyUrl }, messages)
-      .then(handleImmerseReply)
-      .catch(function (err) {
-        aiBusy = false;
-        state.aiChat.push({ role: "assistant", content: "（出错了）" + (err && err.message ? err.message : "请检查设置里的 AI 配置。") });
-        renderImmerse();
-        guide("我这边信号不太好。去设置里检查一下 AI 配置？", "unimpressed", "unimpressed");
-      });
+    requestLive(input, text, state.aiChat, window.Coach.ask({ base: settings.aiBase, key: settings.aiKey, model: settings.aiModel, proxyUrl: settings.proxyUrl }, messages), handleImmerseReply);
   }
 
   // Only allow “all clues found” wording when every clue is actually collected.
@@ -993,10 +1405,11 @@
     }
     reply = sanitizeAllCluesClaim(reply);
     state.aiChat.push({ role: "assistant", content: reply });
-    const newIds = (parsed.unlockedDeductionIds || []).filter(function (id) {
-      return state.statedDeductions.indexOf(id) < 0;
+    const newIds = Array.from(new Set(parsed.unlockedDeductionIds || [])).filter(function (id) {
+      return script().coach.deductions.some(function (d) { return d.id === id; }) && state.statedDeductions.indexOf(id) < 0;
     });
     newIds.forEach(function (id) { state.statedDeductions.push(id); });
+    if (newIds.length) window.FolioSound.play("found");
     renderImmerse();
     const pose = immersePose(parsed.feedbackType);
     guide(reply, pose.expr, pose.pose);
@@ -1022,7 +1435,7 @@
           const cls = m.role === "user" ? "user" : "guide";
           return '<div class="immerse-msg ' + cls + '"><span class="immerse-who">' + who + '</span><p>' + escapeHtml(m.content) + '</p></div>';
         }).join("");
-        const thinking = aiBusy ? '<div class="immerse-msg guide thinking"><span class="immerse-who">' + escapeHtml(inter.name) + '</span><p><em>……我在想。</em></p></div>' : "";
+        const thinking = aiBusy === "interrogateInput:" + inter.id ? '<div class="immerse-msg guide thinking"><span class="immerse-who">' + escapeHtml(inter.name) + '</span><p><em>……我在想。</em></p></div>' : "";
         const ch = (script().characters || []).find(function (x) { return x.id === inter.id; });
         const sub = ch ? (ch.title + " · " + ch.alibi) : "盘问对象";
         const tag = '<pre class="char-art char-tag" aria-hidden="true">' +
@@ -1030,12 +1443,19 @@
           "│ " + escapeHtml(sub) + "\n" +
           "└──────────────────────────" +
           '</pre>';
+        const proof = state.drafts["proof:" + inter.id];
+        const evidencePicker = inter.exhibits && state.collected.length ?
+          '<label class="proof-picker">出示给' + escapeHtml(inter.name) + '<select id="evidenceSelect"><option value="">不附证据</option>' +
+          script().clues.filter(function (c) { return state.collected.includes(c.id); }).map(function (c) {
+            return '<option value="' + escapeHtml(c.id) + '"' + (proof === c.id ? " selected" : "") + '>' + escapeHtml(c.name) + '</option>';
+          }).join("") + '</select></label>' : "";
         chatBody = tag +
           '<div id="interrogateChat" class="immerse-chat" aria-live="polite">' + msgs + thinking + '</div>' +
+          evidencePicker +
           '<div class="immerse-input">' +
             '<textarea id="interrogateInput" rows="2" placeholder="向' + escapeHtml(inter.name) + '提问……（Enter 发送）"></textarea>' +
             '<div class="immerse-actions">' +
-              '<button class="btn primary" type="button" data-action="interrogate-send">追问</button>' +
+              '<button class="btn primary" type="button" data-action="interrogate-send">' + (proof ? "出示并追问" : "追问") + '</button>' +
               '<button class="btn" type="button" data-action="interrogate-end">结束盘问</button>' +
             '</div>' +
           '</div>';
@@ -1055,23 +1475,22 @@
     if (aiBusy || !state.interrogating) return;
     const input = document.getElementById("interrogateInput");
     const text = (input && input.value ? input.value : "").trim();
-    if (!text) return;
     const inter = (script().interrogables || []).find(function (x) { return x.id === state.interrogating; });
     if (!inter) return;
+    const evidence = inter.exhibits && script().clues.find(function (c) {
+      return c.id === state.drafts["proof:" + inter.id] && state.collected.includes(c.id);
+    });
+    if (!text && !evidence) return;
     if (!state.interrogateChats[state.interrogating]) state.interrogateChats[state.interrogating] = [];
     const history = state.interrogateChats[state.interrogating].slice();
-    state.interrogateChats[state.interrogating].push({ role: "user", content: text });
-    if (input) input.value = "";
-    aiBusy = true;
-    renderImmerse();
-    const messages = window.Coach.buildCharacterMessages(inter, state.collected.slice(), history, text);
-    window.Coach.askCharacter({ base: settings.aiBase, key: settings.aiKey, model: settings.aiModel, proxyUrl: settings.proxyUrl }, messages)
-      .then(handleInterrogateReply)
-      .catch(function (err) {
-        aiBusy = false;
-        state.interrogateChats[state.interrogating].push({ role: "assistant", content: "（出错了）" + (err && err.message ? err.message : "请检查设置里的 AI 配置。") });
-        renderImmerse();
-      });
+    const messages = window.Coach.buildCharacterMessages(inter, state.collected.slice(), history, text || "（只出示证据）", evidence);
+    const request = window.Coach.askCharacter({ base: settings.aiBase, key: settings.aiKey, model: settings.aiModel, proxyUrl: settings.proxyUrl }, messages);
+    requestLive(input, text, state.interrogateChats[inter.id], request, function (parsed) {
+      if (evidence && !text && !inter.exhibits[evidence.id] && (parsed.hit || parsed.unlockedClueIds?.length)) {
+        parsed = { reply: "这件事，我恐怕没法给您解释。", unlockedClueIds: [] };
+      }
+      handleInterrogateReply(parsed);
+    }, evidence);
   }
 
   function handleInterrogateReply(parsed) {
@@ -1083,8 +1502,12 @@
       return;
     }
     chat.push({ role: "assistant", content: reply });
-    const unlocked = (parsed.unlockedClueIds || []).filter(function (cid) { return state.collected.indexOf(cid) < 0; });
+    const inter = script().interrogables.find(function (i) { return i.id === state.interrogating; });
+    const unlocked = Array.from(new Set(parsed.unlockedClueIds || [])).filter(function (cid) {
+      return inter.hitRules.some(function (r) { return r.unlock === cid && r.id === parsed.hit; }) && !state.collected.includes(cid);
+    });
     if (unlocked.length) {
+      window.FolioSound.play("found");
       state.interrogateMisses[state.interrogating] = 0;
       unlocked.forEach(function (cid) { state.collected.push(cid); });
       save();
@@ -1093,7 +1516,7 @@
         window.Achievements.unlock("all_clues");
         guide("……真相渐渐清晰了。线索都齐了，是时候把它们拼起来了。", "talk", "idle");
       }
-    } else {
+    } else if (!parsed.hit) {
       const cur = (state.interrogateMisses[state.interrogating] || 0) + 1;
       state.interrogateMisses[state.interrogating] = cur;
       if (cur >= 3) {
@@ -1130,14 +1553,17 @@
   function doAction(actId) {
     const s = script();
     const a = s.actions.find(function (x) { return x.id === actId; });
-    if (!a) return;
+    if (!a || aiBusy || (s.exploration && (!discovered(a) || (a.after && !state.doneActions.includes(a.after))))) return;
     const newClues = a.clueIds.filter(function (cid) { return state.collected.indexOf(cid) < 0; });
-    renderImmerse();
+    renderImmerse(a.type === "place" ? a.id : a.place);
     document.getElementById("vnHost").scrollIntoView({ behavior: "smooth", block: "nearest" });
     // Clues are handed over once the scene has been read (or skipped).
     playLines(a.lines, function () {
+      if (a.type === "place") state.locationId = a.id;
+      if (a.type === "object") state.locationId = a.place;
       if (state.doneActions.indexOf(a.id) < 0) state.doneActions.push(a.id);
       newClues.forEach(function (cid) { state.collected.push(cid); });
+      if (newClues.length) window.FolioSound.play("found");
       save();
       if (state.collected.length) window.Achievements.unlock("first_clue");
       if (state.collected.length >= s.clues.length) window.Achievements.unlock("all_clues");
@@ -1156,8 +1582,12 @@
       if (state.collected.length >= s.clues.length && s.clues.length > 0) {
         guide("……真相渐渐清晰了。线索都齐了，是时候把它们拼起来了。", "talk", "idle");
       } else if (names.length) guide("新线索入袋：" + names.join("") + "。别只收藏，想想它指向谁。", "talk", "investigate");
-      else react(a.type === "search" ? "search" : "talk");
+      else if (a.type === "place") guide("到了" + a.label + "。看看现场有什么值得细查的。", "thinking", "investigate");
+      else react(a.type === "talk" ? "talk" : "search");
     });
+    if (s.exploration && window.Dialogue.isPlaying()) {
+      app.querySelectorAll(".immerse-cols button, .immerse-cols select, .immerse-cols textarea").forEach(function (el) { el.disabled = true; });
+    }
   }
 
   function modeName() {
@@ -1347,6 +1777,7 @@
     const el = e.target.closest("[data-action]");
     if (!el) return;
     const action = el.dataset.action;
+    if (["start-live", "start-creator", "attach-clue", "act", "creator-move", "save-work"].includes(action)) window.FolioSound.play("page");
 
     if (action === "select") {
       select(el.dataset.id);
@@ -1391,7 +1822,18 @@
     } else if (action === "voice-preview") {
       window.Dialogue.preview();
     } else if (action === "intro") {
+      if (aiBusy) return;
       setPhase("intro");
+    } else if (action === "resume-live" || action === "resume-creator") {
+      restore(runs[state.scriptId + (action === "resume-live" ? ":live" : ":creator")]);
+      setPhase(state.phase);
+    } else if (action === "start-live") {
+      if (runs[state.scriptId + ":live"] && !confirm("开始新调查将覆盖本案之前的调查存档，继续吗？")) return;
+      state.mode = "immerse";
+      setPhase("intro");
+    } else if (action === "start-creator") {
+      if (runs[state.scriptId + ":creator"] && !confirm("开始新创作将覆盖本案之前的创作存档，继续吗？")) return;
+      enterCreator();
     } else if (action === "mode") {
       if (state.mode !== el.dataset.mode) {
         resetAnswers();
@@ -1417,6 +1859,31 @@
     } else if (action === "investigate") {
       setPhase("immerse");
       guide("先把能问的问一遍、能查的查一遍。线索到手，我们再聊推理。", "talk", "thinking");
+    } else if (action === "read-work") {
+      openWork(works[Number(el.dataset.index)]);
+    } else if (action === "preview-work" || action === "save-work") {
+      const c = state.creator;
+      const work = { title: c.compiledTitle || "无题", story: c.compiled, author: (c.author || "").trim() || "匿名侦探",
+        date: c.date || new Date().toLocaleDateString("zh-CN"), source: script().title };
+      if (action === "save-work") {
+        if (!works.some(function (w) { return w.story === work.story && w.author === work.author && w.title === work.title; })) {
+          works.unshift(work);
+          save();
+          if (storageFailed) { works.shift(); return; }
+        }
+        el.textContent = "已收藏 · 选关页查看";
+      } else openWork(work);
+    } else if (action === "creator-send") {
+      submitCreator();
+    } else if (action === "creator-move") {
+      creatorMove(el.dataset.kind, el.dataset.id, el.dataset.to);
+    } else if (action === "creator-del") {
+      creatorDelete(el.dataset.kind, el.dataset.id);
+    } else if (action === "creator-restart") {
+      if (!confirm("重新开始会清空这次创作，确定吗？")) return;
+      enterCreator();
+    } else if (action === "creator-finish") {
+      creatorFinish();
     } else if (action === "immerse-send") {
       submitImmerse();
     } else if (action === "immerse-closing") {
@@ -1425,10 +1892,19 @@
       checkClosing();
     } else if (action === "closing-back") {
       setPhase("immerse");
+    } else if (action === "attach-clue") {
+      const picker = document.getElementById("evidenceSelect");
+      if (picker && !aiBusy) {
+        picker.value = el.dataset.id;
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      }
     } else if (action === "interrogate-send") {
       submitInterrogate();
     } else if (action === "interrogate-end") {
       state.interrogating = null;
+      renderImmerse();
+    } else if (action === "investigation-tab") {
+      state.investigationTab = el.dataset.tab;
       renderImmerse();
     } else if (action === "act") {
       doAction(el.dataset.act);
@@ -1456,10 +1932,12 @@
     } else if (action === "replay-truth") {
       render();
     } else if (action === "retry") {
+      const scriptId = state.scriptId;
       const mode = state.mode;
-      select(state.scriptId);
+      select(scriptId);
       state.mode = mode;
       save();
+      setPhase("intro");
     } else if (action === "menu") {
       const hasProgress = state.scriptId && (state.phase === "investigate" || state.phase === "deduce");
       if (hasProgress && !confirm("返回选关会清空当前案件的调查进度，确定吗？")) return;
@@ -1467,13 +1945,14 @@
       resetCase();
       setPhase("menu");
     } else if (action === "reset-progress") {
-      if (!confirm("确定要重置所有进度吗？这将清除：\n• 所有游戏进度和存档\n• 所有成就和解锁\n• 所有笔记本内容\n\n设置会被保留。")) return;
+      if (!confirm("确定要重置所有进度吗？这将清除：\n• 所有游戏进度和存档\n• 所有成就和解锁\n• 所有笔记本内容\n\n设置和已收藏的作品会保留。")) return;
       if (!confirm("最后确认：真的要重置所有进度吗？此操作无法撤销。")) return;
       resetAllProgress();
     }
   });
 
   document.addEventListener("keydown", function (e) {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") {
       if (backgroundGallery && !backgroundGallery.hidden) {
         if (!backgroundViewer.hidden) backgroundViewer.hidden = true;
@@ -1492,9 +1971,23 @@
       e.preventDefault();
       submitInterrogate();
     }
+    if (e.key === "Enter" && !e.shiftKey && e.target.id === "creatorInput") {
+      e.preventDefault();
+      submitCreator();
+    }
   });
 
   document.addEventListener("change", function (e) {
+    if (e.target.id === "evidenceSelect") {
+      state.drafts["proof:" + state.interrogating] = e.target.value;
+      renderImmerse();
+      document.getElementById("interrogateInput").focus();
+    }
+    if (e.target.id === "creatorScene") {
+      state.creator.scene = writingScenes(script().creator.seed).find(function (x) { return x.name === e.target.value; }) || null;
+      renderCreator();
+      document.getElementById("creatorInput").focus();
+    }
     if (e.target.id === "interrogateSelect") {
       state.interrogating = e.target.value || null;
       if (state.interrogating && !state.interrogateChats[state.interrogating]) state.interrogateChats[state.interrogating] = [];
@@ -1506,6 +1999,15 @@
   });
 
   document.addEventListener("input", function (e) {
+    if (e.target.id === "workAuthor") {
+      state.creator.author = e.target.value;
+      app.querySelector('[data-action="save-work"]').textContent = "收藏到我的作品";
+      save();
+    }
+    if (["creatorInput", "interrogateInput", "immerseInput"].includes(e.target.id)) {
+      state.drafts[draftKey(e.target)] = e.target.value;
+      save();
+    }
     if (e.target.classList && e.target.classList.contains("fill-input")) {
       state.answers[e.target.dataset.q] = e.target.value;
     }
@@ -1517,6 +2019,7 @@
   });
 
   function resetAllProgress() {
+    runs = {};
     try {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem("murder_restart_achievements_v1");
@@ -1610,30 +2113,42 @@
     });
   }
 
+  function restore(saved) {
+    if (!saved || !SCRIPTS.some(function (s) { return s.id === saved.scriptId && !s.locked; })) return;
+    resetCase();
+    const snapshot = JSON.parse(JSON.stringify(saved));
+    // Earlier versions awarded bundled evidence in one visit.
+    if (saved.scriptId === "hound_01" && !snapshot.investigationTab && snapshot.doneActions) {
+      const split = { a2: ["ash", "tracks"], a5: ["study"], a8: ["hall"], a9: ["hut", "tin", "boot"] };
+      snapshot.doneActions = Array.from(new Set(snapshot.doneActions.flatMap(function (id) { return [id].concat(split[id] || []); })));
+    }
+    Object.keys(state).forEach(function (k) {
+      if (snapshot[k] != null) state[k] = snapshot[k];
+    });
+    if (state.phase === "creator") {
+      if (!script().creator || !snapshot.creator) { state.phase = "mode-select"; return; }
+      state.creator.busy = false;
+      syncCreatorReadiness(state.creator, script().creator.seed);
+    }
+  }
+
   function init() {
     loadSettings();
     applySettings();
     const payload = load();
     (payload.completed || []).forEach(function (id) { savedCompleted.add(id); });
     (payload.completedHard || []).forEach(function (id) { completedHard.add(id); });
+    runs = payload.runs || {};
+    works = payload.works || [];
     const saved = payload.current;
-    if (saved && saved.scriptId) {
-      const savedScript = SCRIPTS.find(function (s) { return s.id === saved.scriptId && !s.locked; });
-      if (savedScript) {
-        state.scriptId = saved.scriptId;
-        state.phase = saved.phase;
-        state.mode = saved.mode === "hard" ? "hard" : (saved.mode === "immerse" ? "immerse" : "easy");
-        state.collected = saved.collected || [];
-        state.doneActions = saved.doneActions || [];
-        state.answers = saved.answers || {};
-        state.attempts = saved.attempts || {};
-        state.hints = saved.hints || {};
-        state.results = saved.results || {};
-        state.score = saved.score || 0;
-      }
-    }
+    restore(saved && saved.slot ? runs[saved.slot] : saved);
     render();
-    showWelcome();
+    function enter() {
+      showWelcome();
+      if (!welcomeScreen.hidden) beginWelcome();
+    }
+    if (window.openManuscript && window.FolioSound && typeof HTMLDialogElement !== "undefined") window.openManuscript(enter);
+    else showWelcome();
     preloadMascot();
   }
 

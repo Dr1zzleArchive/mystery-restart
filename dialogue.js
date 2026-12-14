@@ -48,7 +48,7 @@
   function blip(voice, force) {
     const pitch = VOICES[voice] || VOICES.narr;
     const style = SOUNDS[config.soundStyle] || SOUNDS.beep;
-    if ((!config.sound && !force) || config.volume <= 0) return;
+    if ((!config.sound && !force) || config.volume <= 0 || document.getElementById("manuscript")) return;
     try {
       // Only one text blip may sound at a time: cut the previous one first.
       stopActiveBlip();

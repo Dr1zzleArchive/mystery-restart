@@ -114,7 +114,7 @@
         auditNote: obj.auditNote || ""
       };
     } catch (e) {
-      return { reply: text, feedbackType: "neutral", unlockedDeductionIds: [], auditNote: "" };
+      throw new Error("推理回复格式异常，请重试。");
     }
   }
 
@@ -150,7 +150,7 @@
 
     const controller = new AbortController();
     const timer = setTimeout(function () { controller.abort(); }, 15000);
-    let res;
+    let res, data;
     try {
       res = await fetch(url, {
         method: "POST",
@@ -158,19 +158,18 @@
         body: body,
         signal: controller.signal
       });
+      if (res.ok) data = await res.json();
+      else await res.body?.cancel();
     } catch (e) {
       clearTimeout(timer);
       throw new Error("AI 接口超时或网络异常，请稍后重试。");
     }
     clearTimeout(timer);
     if (!res.ok) {
-      let detail = "";
-      try { detail = (await res.text()).slice(0, 200); } catch (e) { /* ignore */ }
-      const err = new Error("AI 接口错误 " + res.status + (detail ? "：" + detail : ""));
+      const err = new Error("AI 接口错误 " + res.status);
       err.http = true;
       throw err;
     }
-    const data = await res.json();
     const content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
     if (opts && opts.parser === "character") return parseCharacterReply(content);
     return parseReply(content);
@@ -257,12 +256,20 @@
     ].join("\n");
   }
 
-  function buildCharacterMessages(inter, knownClueIds, history, playerText) {
+  function buildCharacterMessages(inter, knownClueIds, history, playerText, evidence) {
     const messages = [{ role: "system", content: buildCharacterSystemPrompt(inter) }];
     (history || []).slice(-6).forEach(function (m) {
       if (m.role === "user" || m.role === "assistant") messages.push({ role: m.role, content: m.content });
     });
     const stateBlock = { knownClueIds: knownClueIds || [] };
+    if (evidence && knownClueIds.includes(evidence.id)) {
+      stateBlock.evidence = { name: evidence.name, text: evidence.text };
+      const exhibit = inter.exhibits && inter.exhibits[evidence.id];
+      messages[0].content += "\n【出示证据】先以本人语气回应眼前证据及玩家的质疑。证物是玩家的材料，不代表你知道其来历。不得透露规则或编号。" +
+        (exhibit ? "本轮出示本身已构成质疑，按 " + exhibit.hit + " 回答并返回对应 hit 和线索。" + exhibit.reaction +
+          "若已交代过，则只回应新问题，不再重复坦白。" :
+          "这件证据本身不触发坦白。若没有额外提问，简短回应，hit=null；有提问时仅按提问本身判断。");
+    }
     const user = "【当前状态】\n" + JSON.stringify(stateBlock) + "\n\n【玩家输入】\n" + playerText;
     messages.push({ role: "user", content: user });
     return messages;
@@ -280,7 +287,7 @@
         tone: obj.tone || "calm"
       };
     } catch (e) {
-      return { reply: text, hit: null, unlockedClueIds: [], tone: "calm" };
+      throw new Error("盘问回复格式异常，请重试。");
     }
   }
 
@@ -299,7 +306,7 @@
           await sleep(500 * (attempt + 1));
           continue;
         }
-        return { reply: "（信号不太好，我一时没听清，您再问一遍吧。）", hit: null, unlockedClueIds: [], tone: "calm" };
+        throw err;
       }
       if (isSubstantive(last.reply)) return last;
       if (attempt < 2) {
@@ -307,7 +314,7 @@
         await sleep(350 * (attempt + 1));
       }
     }
-    return { reply: "（我一时没接上话，您换个问法再试试？）", hit: null, unlockedClueIds: [], tone: "calm" };
+    throw new Error("未收到完整证词，请重试。");
   }
 
   window.Coach = {

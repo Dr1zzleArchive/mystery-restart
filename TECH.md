@@ -1,5 +1,14 @@
 # TECH.md · 谜案重启 技术实现与算法详解
 
+### v0.9.0 · 万字归卷与界面反馈
+
+`index.html` 同页加载 `portal.js`、`folio.js` 和 `assets/folio.css`。`app.js` 先恢复进度，再打开原生模态门户；进入时停止绘制并移除门户，首次玩家开始灰羽语音，回访保留游戏原有恢复位置。旧 `portal.html` 仅作本地跳转。没有增加第三方运行库。
+
+- 开屏使用 Canvas 2D 字形图集与参数曲面投影。随机初始位移按时间衰减，指针邻域产生旋转扰动并逐步归位；不是 WebGL 流体模拟。v0.9.1 起自动成书，系统减少动态效果时成书后停止循环。
+- Web Audio 以带通噪声模拟翻页、振荡器叠加泛音；开屏自动尝试启动，受限时在指针或键盘交互中恢复，过期音效不补播。设置音量 `mystery_folio_volume` 为 0 时静音，独立于 BGM 与对白。
+- 书架和列表共用 `select`；场景根据案件地点切换，不参与解锁判断。星图取案件 `coach.deductions` 与已确认 `statedDeductions` 的交集，连线仅表示相邻节点已亮，不代表因果或额外通关条件。
+- `node scripts/_test_creator_browser.js` 在临时 Chrome 配置中检查开屏、合成音触发、选书、双模式、旧档与结案。模型返回为模拟数据，不能据此推断线上模型准确率或实际扬声器听感。
+
 > 本文件是项目的权威技术文档，供开发者、后续接手者以及答辩/评审使用。
 > **维护约定**：每当项目发生重要技术更新（新增机制、改动核心提示词 / 推理门控 / 知识库结构 / 评测方法 / 部署架构等），必须同步更新本文件相应章节。无关紧要的文字、样式、音频微调不需要更新。
 
@@ -37,7 +46,7 @@
 `index.html` 中的加载顺序有依赖关系，不能打乱：
 
 ```text
-data.js → judge.js → dialogue.js → mascot.js → achievements.js → app.js → notebook.js → bgm.js
+data.js → judge.js → dialogue.js → mascot.js → achievements.js → coach.js → creator.js → app.js → notebook.js → bgm.js
 ```
 
 | 文件 | 职责 |
@@ -49,11 +58,12 @@ data.js → judge.js → dialogue.js → mascot.js → achievements.js → app.j
 | `achievements.js` | 成就系统 |
 | `app.js` | 游戏状态机、渲染、点击分发、AI 对谈调度、存档 |
 | `coach.js` | AI 提示词构建与调用封装（`window.Coach`） |
+| `creator.js` | 创作者模式提示词构建与 AI 调用封装（`window.Creator`） |
 | `notebook.js` / `bgm.js` | 侦探笔记 / 背景音乐 |
 
 ## 3. 游戏状态机（app.js）
 
-`state.phase` 取值：`menu`（选关）→ `intro`（案件导入）→ `investigate`（搜证/问询）→ `immerse`（沉浸推理对谈）→ `deduce`（填空推理，遗留）→ `closing`（真相拼图）→ `ending`（结局）。
+`state.phase` 取值：`menu`（选关）→ `intro`（案件导入）→ `investigate`（搜证/问询）→ `immerse`（沉浸推理对谈）→ `deduce`（填空推理，遗留）→ `closing`（真相拼图）→ `ending`（结局）；猎犬案另有并行的 `creator`（创作者模式）。
 
 当前主流程为：选关 → 案件导入 → 「开始调查」直接进入 `immerse`（沉浸推理）→ 「真相揭示」进入 `closing` → 全对后 `closingSolved=true` 并播放真相讲解。
 
@@ -120,6 +130,45 @@ closing:
 - 调用：`coach.js` 的 `buildCharacterMessages` + `askCharacter`，参数更省（temperature 0.3、max_tokens 160），命中判定只看玩家意图、不看措辞（同义/换说/加礼貌语都必须一致命中）。
 - 门控：盘问解锁的是「线索」，灰羽对谈解锁的是「推理节点」，共用 `knownClueIds`，形成「线索→推理→真相」三层递进。
 - 适用范围：人物驱动型案件（有嫌疑人）必须做；物证/密室型（如失窃的信、第13号牢房）可不做，口供由配合证人直接给。各案件的 `walkthrough` 字段存有通关流程速查。
+
+### 证据出示（v0.8.0）
+
+`interrogables[].exhibits` 将证据 ID 映射到本角色的 `hit` 与反应要求。背包与盘问选择器共用 `drafts["proof:" + 角色ID]`，发送时由 `collected` 校验证据并从案件数据取正文。`buildCharacterMessages` 注入证据及角色反应约束，返回结果仍走 `hitRules` 校验。单独出示无关证据禁止解锁；有附加问题时允许独立命中。失败保留附件，成功后将名称存入对话并清空当前附件。
+
+`scenery` 存储地点标题、英文副题与字符画，调查按地点 ID、创作按场景名称匹配。横幅仅用于展示，不向创作提示注入实时调查数据。
+
+### 分层调查（v0.6.0）
+
+`exploration: true` 的案件在 `immerse` 使用 `investigationPanel`。行动类型 `talk / place / object` 分别对应人物、地点和物件。`place` 字段引用父地点的行动 ID，完成父地点才显示子地点或物件；`after` 引用额外前置行动，人物满足后才出现，物件可见但须先完成前置。不能形成循环依赖。只有读完或跳过对白才写入 `doneActions` 并授予 `clueIds`。从现场和物件页检查同一物件共用同一个行动 ID。
+
+页签和现场分别保存于 `investigationTab`、`locationId`。猎犬旧存档迁移时将小径、壁炉、画像、泥沼的旧行动映射为对应的已完成行动，保留已获取的线索。未启用分层调查的案件仍使用原列表。盘问继续通过 `unlockAction` 绑定人物首次交谈。
+
+## 7.6 创作者模式（Creator Mode）
+
+创作者模式没有唯一标准答案。系统只锁定不可推翻的世界约束，玩家从少量开场信息出发，通过主动输入逐步定义角色动机、死因、手法和结局；灰羽从“裁判”切换为“编辑”，负责推进一幕、检查冲突和一问一答地引导收尾。
+
+- 数据入口：`script.creator.seed` 与 `script.creator.contract`。猎犬案 `hound_01` 是首个试点。
+- 入口：单击案件卡片后先进入 `mode-select`，再选择实时推理或创作者模式；实时推理仍使用原案件开场，创作者模式从 `openingNarrative` 和 `openingQuestion` 开始。
+- 故事圣经：`hypotheses` 保存带“可能/也许”等犹豫词的暂定想法，`facts` 保存玩家直接写出的叙事设定；事实条目用 `nodeIds` 记录 N1–N5 覆盖情况。
+- 单轮链路：玩家回答唯一的 `currentQuestion` → `creator.js` 拼接人设规则、世界约束、创作合同与故事圣经快照 → 模型返回一段场景反馈和唯一的 `next_question` → 前端写入/更新条目并显示下一问。
+- 完成门控：仅事实覆盖全部节点且没有硬冲突才允许成篇。节点对应死因、犬吠、行为缘由、因果、结局，不强制凶手。模型判断语义，前端只汇总合法节点。`testimony` 单列证词，不参与覆盖。提升假设时重新请求核验，硬冲突拒写并保留输入。
+- 无选项约束：没有剧情选项、建议卡片、可点击钩子或修复方案；玩家只能主动输入。冲突只指出矛盾并追问一个开放问题。
+- 渐进披露：锁定事实、必答节点和未触及的世界信息不一次性展示；模型每轮只推进当前问题相关的一小段。
+- 收尾：`buildCompileMessages` 发送开场、锁定事实、人物、已确立事实、证词和节点情况，不发送假设。要求保留证词的不确定性，不补写关键情节。
+
+基础参数：`temperature 0.5`、单轮 `max_tokens 700`、编译 `max_tokens 1200`、每次请求 20 秒超时。创作上下文仅使用当前故事圣经和当前问题，旧对话只展示，避免撤销的设定重新出现。
+
+### 场景写作与作品收藏（v0.7.0）
+
+`writingScenes` 读取创作种子的 `characters` 和 `places`，不读取实时调查中的答案。`creator.scene` 只指定当前人物或场景，不写入事实。`buildMessages` 传递这一幕的提问与当前故事圣经。人物视角成功提交时，由前端用玩家原文生成带署名的 `testimony`，忽略模型误报的节点。地点视角为条目添加地点，仍由模型区分假设和事实。各视角按名称分开存草稿。
+
+`works` 是本地存档中独立于 `runs` 的作品快照列表，按标题、作者、正文去重。用户手动收藏才会加入，重开和重置游戏进度保留收藏。阅读器从快照展示作品，使用浏览器 Blob 导出 UTF-8 文本，不上传作品。
+
+## 7.7 局内恢复与请求隔离
+
+`murder_restart_save_v3` 中 `runs` 按 `案件ID:live` / `案件ID:creator` 各存最近一局，`current.slot` 指向当前局，兼容旧版基础进度。刷新恢复对话、背包、推理、拼图、创作、作品和分输入框草稿，不恢复网络忙状态，不自动重发请求。局内重新开始会覆盖对应槽位。只在同一浏览器及存储来源下有效。
+
+推理与盘问在成功收到回复后才提交玩家发言。退出时更换草稿对象或创作对象，旧请求无法回写新局。盘问同时核对当前角色的 `hitRules` 和返回的线索 ID，推理仅接受本案定义的结论 ID。
 
 ## 8. AI 调用链路与代理
 

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>谜案重启 | 文学推理</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="assets/folio.css" />
 </head>
 <body>
   <div id="illustrationBackground" class="illustration-background" aria-hidden="true"></div>
@@ -159,6 +160,7 @@
       </div>
       <div class="welcome-actions">
         <button id="welcomeBtn" class="btn primary welcome-start" type="button" data-action="welcome-begin">开始</button>
+        <button class="welcome-skip" type="button" data-action="welcome-continue">跳过引导</button>
       </div>
     </div>
   </section>
@@ -198,7 +200,8 @@
         </select>
       </div>
       <fieldset class="settings-group settings-sound">
-        <legend class="settings-label">对白音效</legend>
+        <legend class="settings-label">音效</legend>
+        <label>翻页与发现音效 <input id="folioVolume" type="range" min="0" max="100" value="45"></label>
         <div class="settings-inline">
           <label for="voiceToggle">逐字弹出时播放音效</label>
           <input id="voiceToggle" type="checkbox" data-setting="voice" />
@@ -279,6 +282,9 @@
   <script src="mascot.js"></script>
   <script src="achievements.js"></script>
   <script src="coach.js"></script>
+  <script src="creator.js"></script>
+  <script src="portal.js"></script>
+  <script src="folio.js"></script>
   <script src="app.js"></script>
   <script src="notebook.js"></script>
   <script src="bgm.js"></script>
