@@ -33,7 +33,7 @@ a:active{transform:scale(.97)}
 </main>`;
 const canvas=root.querySelector("canvas"), c=canvas.getContext("2d");
 const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
-let time=0, last=performance.now(), frame;
+let time=0, last=performance.now(), frame=0, lastMove=-Infinity;
 let w,h,scale,cy,px=-9999,py=0,pan=0;
 const rand=Math.random, tau=Math.PI*2, {sin,cos}=Math;
 const clamp=x=>Math.min(1,Math.max(0,x));
@@ -97,9 +97,11 @@ function feather(t){
   glow(0,0,42,42,"#ffd584");c.restore();
 }
 function draw(now){
-  const dt=Math.min(.06,(now-last)/1000); last=now;
+  frame=0;
+  const dt=Math.max(0,Math.min(.06,(now-last)/1000)); last=now;
   time+=dt;
-  const t=time, reveal=clamp((t-.7)/1.65);
+  const t=reduced?Math.min(time,3.2):time, reveal=clamp((t-.7)/1.65);
+  if(reduced && time-lastMove>.15)px=-9999;
   if(!formed && t>2.15){formed=true;window.FolioSound.play("formed")}
   c.fillStyle="#050912";c.fillRect(0,0,w,h);
   glow(w*.5,cy-h*.12,w*.65,h*.65,"#233c58");
@@ -120,7 +122,7 @@ function draw(now){
       const r=i%10?239:253;c.lineTo(r*cos(a),-95-r*sin(a));
     });
   }
-  pan+=((px<-2000?0:px/900)-pan)*dt*3;
+  if(!reduced)pan+=((px<-2000?0:px/900)-pan)*dt*3;
   c.translate(0,sin(t*1.3)*7);c.rotate(pan*.08);
   c.globalAlpha=reveal;
   glow(0,-80,480,190,"#4a7098");
@@ -152,7 +154,7 @@ function draw(now){
     else c.drawImage(atlas,p.glyph,p.gold?32:0,32,32,x,y,s,s);
   }
   c.restore();c.globalAlpha=1;
-  if(!reduced || time<3.2)frame=requestAnimationFrame(draw);
+  if(!reduced || time<3.2 || time-lastMove<1.9)frame=requestAnimationFrame(draw);
 }
 function resize(){
   w=innerWidth;h=innerHeight;
@@ -160,10 +162,12 @@ function resize(){
   canvas.width=w*ratio;canvas.height=h*ratio;c.scale(ratio,ratio);
   scale=Math.min(w/970,h/(h<581?1020:850));
   cy=h*(h<581?.38:.455);
-  if(reduced && time>=3.2)draw(performance.now());
+  if(reduced && time>=3.2 && !frame)draw(performance.now());
 }
 canvas.onpointermove=e=>{
   px=(e.clientX-w/2)/scale;py=(e.clientY-cy)/scale;
+  lastMove=time;
+  if(!frame && dialog.open)frame=requestAnimationFrame(draw);
 };
 canvas.onpointerleave=canvas.onpointerup=()=>{px=-9999};
 let formed=false, lastRustle=0;

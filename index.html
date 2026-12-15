@@ -8,7 +8,6 @@
   <link rel="stylesheet" href="assets/folio.css" />
 </head>
 <body>
-  <div id="illustrationBackground" class="illustration-background" aria-hidden="true"></div>
   <button id="homeTrigger" class="home-trigger" type="button" data-action="menu" aria-label="返回主菜单" title="返回主菜单" hidden>
     <span aria-hidden="true">←</span>
     <span class="home-trigger-text">主菜单</span>
@@ -228,7 +227,6 @@
           <button class="theme-swatch" type="button" data-theme-choice="blue" aria-label="雾蓝" title="雾蓝"><span></span></button>
           <button class="theme-swatch" type="button" data-theme-choice="sepia" aria-label="旧案卷" title="旧案卷"><span></span></button>
         </div>
-        <button id="backgroundGalleryOpen" class="btn small background-gallery-open" type="button" data-action="background-gallery">灰羽插画背景 <span id="backgroundUnlockCount"></span></button>
       </div>
       <div class="settings-group">
         <span class="settings-label">沉浸模式（AI）</span>
@@ -255,25 +253,6 @@
         <p class="settings-hint">清除游戏进度、成就、笔记本，恢复初始状态。设置保留。</p>
       </div>
       <p class="settings-note">设置会自动保存在当前浏览器中。</p>
-    </div>
-  </section>
-  <section id="backgroundGallery" class="settings-overlay background-gallery" aria-labelledby="backgroundGalleryTitle" hidden>
-    <div class="settings-backdrop" data-action="close-background-gallery"></div>
-    <div class="settings-dialog background-gallery-dialog" role="dialog" aria-modal="true">
-      <div class="settings-header">
-        <div>
-          <p class="eyebrow">引路人收藏</p>
-          <h2 id="backgroundGalleryTitle">灰羽插画背景</h2>
-        </div>
-        <button class="icon-button" type="button" data-action="close-background-gallery" aria-label="关闭背景图库" title="关闭">×</button>
-      </div>
-      <p class="background-gallery-intro">完成成就与案件，逐步解锁灰羽的个人插画。已解锁的背景可随时切换。</p>
-      <div id="backgroundGrid" class="background-grid"></div>
-      <button id="backgroundReset" class="btn background-reset" type="button" data-action="background-none">不使用插画背景</button>
-    </div>
-    <div id="backgroundViewer" class="background-viewer" data-action="close-background-viewer" hidden>
-      <img alt="灰羽插画预览" />
-      <p>点击任意处关闭预览</p>
     </div>
   </section>
   <script src="data.js"></script>

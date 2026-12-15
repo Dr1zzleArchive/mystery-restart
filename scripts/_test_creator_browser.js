@@ -109,18 +109,33 @@ async function main() {
 
   await send("Page.enable");
   await send("Runtime.enable");
+  await send("Emulation.setEmulatedMedia", {features:[{name:"prefers-reduced-motion", value:"reduce"}]});
   await send("Page.addScriptToEvaluateOnNewDocument", {source:`{
     const originalStart=OscillatorNode.prototype.start;
     window.chimes=0;
+    const raf=window.requestAnimationFrame;
+    window.portalPending=false;
+    window.requestAnimationFrame=fn=>{
+      if(fn.name!=="draw") return raf(fn);
+      window.portalPending=true;
+      return raf(now=>{window.portalPending=false;fn(now)});
+    };
     OscillatorNode.prototype.start=function(...args){if(this.context.state==="running" && [110,440,659.25,880].includes(this.frequency.value)) window.chimes++;return originalStart.apply(this,args)};
   }`});
   await send("Page.navigate", { url: URL });
   await sleep(1200);
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   assert(await evaluate(`!document.querySelector("#manuscript div").shadowRoot.querySelector("button")`), "开屏仍有额外开关");
-  await sleep(2600);
+  for(let i=0;i<80 && await evaluate("window.portalPending");i++) await sleep(200);
+  assert(await evaluate("!window.portalPending"), "减少动态效果时开场未停下");
   await capture("portal");
   assert(await evaluate("window.chimes>=3"), "未触发成书和弦");
+  await evaluate(`window.bookCanvas=document.querySelector("#manuscript div").shadowRoot.querySelector("canvas");
+    window.beforeMove=bookCanvas.toDataURL()`);
+  await send("Input.dispatchMouseEvent", {type:"mouseMoved",x:800,y:300});
+  await sleep(400);
+  assert(await evaluate("bookCanvas.toDataURL()!==beforeMove"), "成书后鼠标移动未重绘粒子");
+  await send("Emulation.setEmulatedMedia", {features:[]});
   await enterPortal();
   assert(await evaluate("!welcomeScreen.hidden"), "首访引导未打开");
   await send("Emulation.setDeviceMetricsOverride",{width:1280,height:720,deviceScaleFactor:1,mobile:false});
@@ -132,6 +147,9 @@ async function main() {
   await sleep(1200);
   await enterPortal();
   assert(await evaluate("welcomeScreen.hidden && document.querySelectorAll('.bindings button').length===7"), "回访或选书异常");
+  await click("#achToggle");
+  assert(await evaluate(`document.querySelectorAll(".ach-item").length===14 && !document.querySelector(".ach-reward,.ach-viewer,#backgroundGallery,#backgroundGalleryOpen") && document.querySelectorAll("[data-theme-choice]").length===4`), "成就、主题或图库移除异常");
+  await click('.ach-dialog [data-ach="close"]');
   await capture("library");
   await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await capture("mobile");

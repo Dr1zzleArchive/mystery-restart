@@ -1,11 +1,8 @@
-// Achievements: Steam-style unlock toasts with a chime, a progress panel, and a reward
-// illustration once everything is unlocked. Other scripts call Achievements.unlock(id).
+// Achievements: unlock toasts, chimes and a progress panel.
 (function () {
   "use strict";
 
   const STORE_KEY = "murder_restart_achievements_v1";
-  // Put the AI-made reward illustration here (any size; portrait works best).
-  const REWARD_SRC = "assets/reward/huiyu_reward.png";
 
   // hidden: name and description stay secret until unlocked (Steam "hidden achievement").
   // goal: progress achievements show "n / goal" in the panel.
@@ -69,21 +66,6 @@
 
   function complete() {
     return unlockedCount() === LIST.length;
-  }
-
-  function allCasesComplete() {
-    try {
-      const saved = JSON.parse(localStorage.getItem("murder_restart_save_v3")) || {};
-      const completed = saved.completed || [];
-      const cases = (window.SCRIPTS || []).filter(function (s) { return !s.locked; });
-      return cases.length > 0 && cases.every(function (s) { return completed.indexOf(s.id) >= 0; });
-    } catch (e) {
-      return false;
-    }
-  }
-
-  function rewardComplete() {
-    return complete() && allCasesComplete();
   }
 
   // ---- sound: a soft two-note chime, similar in spirit to Steam's ----
@@ -163,7 +145,7 @@
     state.unlocked[id] = Date.now();
     save();
     toast({ icon: a.icon, kicker: "成就已解锁", title: a.name });
-    if (complete()) toast({ icon: "★", kicker: "全部成就达成！", title: allCasesComplete() ? "终章背景已解锁：真相晚宴" : "完成全部关卡，解锁终章背景", big: true });
+    if (complete()) toast({ icon: "★", kicker: "全部成就达成！", title: "已解锁全部 " + LIST.length + " 个成就", big: true });
     renderButton();
     if (!panel.hidden) renderPanel();
     document.dispatchEvent(new CustomEvent("achievement:unlock", { detail: { id: id, complete: complete() } }));
@@ -199,11 +181,9 @@
       '<div class="ach-head"><div><p class="eyebrow">收集</p><h2 id="achTitle">成就</h2></div>' +
       '<button type="button" class="icon-button" data-ach="close" aria-label="关闭成就" title="关闭">×</button></div>' +
       '<div class="ach-summary"></div>' +
-      '<div class="ach-reward"></div>' +
       '<ol class="ach-list"></ol>' +
       '<div class="ach-foot"><span>成就记录保存在当前浏览器中。</span><button type="button" class="ach-reset" data-ach="reset">重置全部成就</button></div>' +
-    "</div>" +
-    '<div class="ach-viewer" hidden data-ach="close-viewer"><img alt="灰羽的特别插画" /><p>点击任意处关闭</p></div>';
+    "</div>";
   document.body.appendChild(panel);
 
   function formatDate(ms) {
@@ -224,24 +204,6 @@
     panel.querySelector(".ach-summary").innerHTML =
       '<div class="ach-summary-row"><strong>已解锁 ' + done + " / " + LIST.length + "</strong><span>" + percent + "%</span></div>" +
       '<div class="ach-bar"><i style="width:' + percent + '%"></i></div>';
-
-    const reward = panel.querySelector(".ach-reward");
-    if (rewardComplete()) {
-      reward.className = "ach-reward unlocked";
-      reward.innerHTML =
-        '<button type="button" class="ach-reward-art" data-ach="view"><img src="' + REWARD_SRC + '" alt="灰羽的特别插画" /></button>' +
-        '<div><strong>终章奖励：真相晚宴</strong><span>全成就、全关卡达成。可在设置的“灰羽插画背景”中设为网页背景。</span></div>';
-      const img = reward.querySelector("img");
-      img.addEventListener("error", function () {
-        reward.querySelector(".ach-reward-art").outerHTML =
-          '<div class="ach-reward-art missing">插画还没放进来<br><code>' + REWARD_SRC + "</code></div>";
-      });
-    } else {
-      reward.className = "ach-reward";
-      reward.innerHTML =
-        '<div class="ach-reward-art locked" aria-hidden="true"><span>🔒</span></div>' +
-        "<div><strong>终章奖励：？？？</strong><span>收集全部 " + LIST.length + " 个成就并完成全部关卡后解锁。当前成就 " + done + " / " + LIST.length + "。</span></div>";
-    }
 
     // Unlocked first (newest first), then visible locked, then hidden locked — like Steam.
     const sorted = LIST.slice().sort(function (a, b) {
@@ -278,7 +240,6 @@
   function closePanel() {
     if (panel.hidden) return;
     panel.classList.remove("visible");
-    panel.querySelector(".ach-viewer").hidden = true;
     window.setTimeout(function () { panel.hidden = true; }, 180);
     if (button) {
       button.setAttribute("aria-expanded", "false");
@@ -291,11 +252,6 @@
     if (!target) return;
     const action = target.dataset.ach;
     if (action === "close") closePanel();
-    else if (action === "view") {
-      const viewer = panel.querySelector(".ach-viewer");
-      viewer.querySelector("img").src = REWARD_SRC;
-      viewer.hidden = false;
-    } else if (action === "close-viewer") panel.querySelector(".ach-viewer").hidden = true;
     else if (action === "reset") {
       if (confirm("确定重置全部成就吗？解锁记录和进度都会清空。")) reset();
     }
@@ -303,9 +259,7 @@
 
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape" || panel.hidden) return;
-    const viewer = panel.querySelector(".ach-viewer");
-    if (!viewer.hidden) viewer.hidden = true;
-    else closePanel();
+    closePanel();
   });
 
   if (button) button.addEventListener("click", openPanel);

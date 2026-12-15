@@ -25,10 +25,6 @@
   const voiceVolume = document.getElementById("voiceVolume");
   const voiceVolumeLabel = document.getElementById("voiceVolumeLabel");
   const homeTrigger = document.getElementById("homeTrigger");
-  const illustrationBackground = document.getElementById("illustrationBackground");
-  const backgroundGallery = document.getElementById("backgroundGallery");
-  const backgroundGrid = document.getElementById("backgroundGrid");
-  const backgroundViewer = document.getElementById("backgroundViewer");
 
   const MAX_ATTEMPTS = 3;
   const FILL_LINES = {
@@ -79,13 +75,6 @@
 
   const savedCompleted = new Set();
   const completedHard = new Set();
-  const ILLUSTRATIONS = [
-    { id: "rainy_street", name: "雨夜来信", src: "assets/backgrounds/rainy_street.webp", position: "50% 42%", achievements: 1, cases: 0 },
-    { id: "moonlit_library", name: "月下藏书室", src: "assets/backgrounds/moonlit_library.webp", position: "50% 36%", achievements: 3, cases: 1 },
-    { id: "sunlit_library", name: "午后书页", src: "assets/backgrounds/sunlit_library.webp", position: "50% 45%", achievements: 6, cases: "all" },
-    { id: "rainy_archive", name: "雨窗旧档", src: "assets/backgrounds/rainy_archive.webp", position: "50% 45%", achievements: 10, cases: "all" },
-    { id: "midnight_ball", name: "真相晚宴", src: "assets/backgrounds/midnight_ball.webp", position: "50% 35%", achievements: "all", cases: "all" }
-  ];
   const settings = {
     uiSize: "normal",
     fontStyle: "sans",
@@ -95,7 +84,6 @@
     voice: true,
     voiceStyle: "beep",
     voiceVolume: 60,
-    background: "",
     aiBase: "https://api.deepseek.com",
     aiKey: "",
     aiModel: "deepseek-chat",
@@ -222,7 +210,6 @@
       settings.uiSize = saved.uiSize || settings.uiSize;
       settings.fontStyle = saved.fontStyle || settings.fontStyle;
       settings.theme = saved.theme || settings.theme;
-      settings.background = typeof saved.background === "string" ? saved.background : "";
       settings.textSpeed = saved.textSpeed || settings.textSpeed;
       if (typeof saved.voice === "boolean") settings.voice = saved.voice;
       if (typeof saved.achSound === "boolean") settings.achSound = saved.achSound;
@@ -243,94 +230,6 @@
     } catch (e) {
       // Local file mode can disable storage in some browsers.
     }
-  }
-
-  function allCasesCompleted() {
-    const availableCases = SCRIPTS.filter(function (s) { return !s.locked; });
-    return availableCases.length > 0 && availableCases.every(function (s) { return savedCompleted.has(s.id); });
-  }
-
-  function completedCaseCount() {
-    return SCRIPTS.filter(function (s) { return !s.locked && savedCompleted.has(s.id); }).length;
-  }
-
-  function illustrationUnlocked(art) {
-    const achievementReady = art.achievements === "all"
-      ? window.Achievements.complete()
-      : window.Achievements.count() >= art.achievements;
-    const caseReady = art.cases === "all" ? allCasesCompleted() : completedCaseCount() >= art.cases;
-    return achievementReady && caseReady;
-  }
-
-  function illustrationRequirement(art) {
-    const parts = [];
-    parts.push(art.achievements === "all" ? "解锁全部成就" : "解锁 " + art.achievements + " 个成就");
-    if (art.cases === "all") parts.push("完成全部关卡");
-    else if (art.cases > 0) parts.push("完成 " + art.cases + " 个案件");
-    return parts.join("，");
-  }
-
-  function applyIllustration() {
-    const art = ILLUSTRATIONS.find(function (item) { return item.id === settings.background; });
-    if (art && !illustrationUnlocked(art)) {
-      settings.background = "";
-      saveSettings();
-    }
-    const selected = ILLUSTRATIONS.find(function (item) { return item.id === settings.background; });
-    document.body.classList.toggle("has-illustration", !!selected);
-    if (illustrationBackground) {
-      illustrationBackground.style.backgroundImage = selected ? 'url("' + selected.src + '")' : "";
-      illustrationBackground.style.backgroundPosition = selected ? selected.position : "center";
-    }
-    const count = ILLUSTRATIONS.filter(illustrationUnlocked).length;
-    const countEl = document.getElementById("backgroundUnlockCount");
-    if (countEl) countEl.textContent = count + "/" + ILLUSTRATIONS.length;
-  }
-
-  function renderBackgroundGallery() {
-    if (!backgroundGrid) return;
-    applyIllustration();
-    const unlocked = ILLUSTRATIONS.filter(illustrationUnlocked).length;
-    backgroundGrid.innerHTML = ILLUSTRATIONS.map(function (art, index) {
-      const isUnlocked = illustrationUnlocked(art);
-      const selected = settings.background === art.id;
-      return '<article class="background-card' + (isUnlocked ? " unlocked" : " locked") + (selected ? " selected" : "") + '">' +
-        '<div class="background-art">' +
-          '<img src="' + art.src + '" alt="' + escapeHtml(isUnlocked ? art.name : "未解锁的灰羽插画") + '" loading="lazy" />' +
-          (isUnlocked ? "" : '<div class="background-lock"><span aria-hidden="true">🔒</span><strong>尚未解锁</strong><span>' + escapeHtml(illustrationRequirement(art)) + '</span></div>') +
-          '<span class="background-number">0' + (index + 1) + '</span>' +
-        '</div>' +
-        '<div class="background-card-body"><strong>' + escapeHtml(isUnlocked ? art.name : "灰羽的秘密插画") + '</strong>' +
-          '<span>' + escapeHtml(isUnlocked ? illustrationRequirement(art) : "达成条件后，这幅画会完整显现。") + '</span>' +
-          '<div class="background-card-actions">' +
-            '<button class="btn small' + (selected ? " primary" : "") + '" type="button" data-action="background-select" data-background="' + art.id + '"' + (isUnlocked ? "" : " disabled") + '>' + (selected ? "使用中" : "设为背景") + '</button>' +
-            '<button class="btn small" type="button" data-action="background-view" data-background="' + art.id + '"' + (isUnlocked ? "" : " disabled") + '>预览</button>' +
-          '</div>' +
-        '</div>' +
-      '</article>';
-    }).join("");
-    const reset = document.getElementById("backgroundReset");
-    if (reset) reset.textContent = settings.background ? "不使用插画背景" : "当前未使用插画背景 · 已解锁 " + unlocked + " 张";
-  }
-
-  function openBackgroundGallery() {
-    closeSettings();
-    renderBackgroundGallery();
-    backgroundGallery.hidden = false;
-    backgroundGallery.classList.remove("closing");
-    requestAnimationFrame(function () { backgroundGallery.classList.add("visible"); });
-    backgroundGallery.querySelector('[data-action="close-background-gallery"]').focus({ preventScroll: true });
-  }
-
-  function closeBackgroundGallery() {
-    if (!backgroundGallery || backgroundGallery.hidden) return;
-    backgroundViewer.hidden = true;
-    backgroundGallery.classList.remove("visible");
-    backgroundGallery.classList.add("closing");
-    window.setTimeout(function () {
-      backgroundGallery.hidden = true;
-      backgroundGallery.classList.remove("closing");
-    }, 180);
   }
 
   function applySettings() {
@@ -371,7 +270,6 @@
       button.classList.toggle("selected", button.dataset.themeChoice === settings.theme);
       button.setAttribute("aria-checked", button.dataset.themeChoice === settings.theme ? "true" : "false");
     });
-    applyIllustration();
   }
 
   function showSettings() {
@@ -596,7 +494,6 @@
     document.body.classList.toggle("case-active", state.phase !== "menu");
     document.body.classList.toggle("creator-active", state.phase === "creator" || state.phase === "mode-select");
     if (state.phase === "creator" || state.phase === "mode-select") closeHint();
-    applyIllustration();
     // Lets the notebook know which case's notes to show.
     document.body.dataset.caseId = state.scriptId || "";
     document.dispatchEvent(new CustomEvent("game:render"));
@@ -1789,28 +1686,6 @@
       openHint();
     } else if (action === "close-hint") {
       closeHint();
-    } else if (action === "background-gallery") {
-      openBackgroundGallery();
-    } else if (action === "close-background-gallery") {
-      closeBackgroundGallery();
-    } else if (action === "background-select") {
-      const art = ILLUSTRATIONS.find(function (item) { return item.id === el.dataset.background; });
-      if (!art || !illustrationUnlocked(art)) return;
-      settings.background = art.id;
-      saveSettings();
-      renderBackgroundGallery();
-    } else if (action === "background-none") {
-      settings.background = "";
-      saveSettings();
-      renderBackgroundGallery();
-    } else if (action === "background-view") {
-      const art = ILLUSTRATIONS.find(function (item) { return item.id === el.dataset.background; });
-      if (!art || !illustrationUnlocked(art)) return;
-      backgroundViewer.querySelector("img").src = art.src;
-      backgroundViewer.querySelector("img").alt = art.name;
-      backgroundViewer.hidden = false;
-    } else if (action === "close-background-viewer") {
-      backgroundViewer.hidden = true;
     } else if (action === "welcome-begin") {
       beginWelcome();
     } else if (action === "welcome-next") {
@@ -1954,10 +1829,7 @@
   document.addEventListener("keydown", function (e) {
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") {
-      if (backgroundGallery && !backgroundGallery.hidden) {
-        if (!backgroundViewer.hidden) backgroundViewer.hidden = true;
-        else closeBackgroundGallery();
-      } else closeSettings();
+      closeSettings();
     }
     if (e.key === "Enter" && e.target.classList && e.target.classList.contains("fill-input")) {
       e.preventDefault();
@@ -2013,11 +1885,6 @@
     }
   });
 
-  document.addEventListener("achievement:unlock", function () {
-    applyIllustration();
-    if (backgroundGallery && !backgroundGallery.hidden) renderBackgroundGallery();
-  });
-
   function resetAllProgress() {
     runs = {};
     try {
@@ -2037,7 +1904,6 @@
     completedHard.clear();
     if (window.Achievements && window.Achievements.reset) window.Achievements.reset();
     if (window.Notebook && window.Notebook.reset) window.Notebook.reset();
-    settings.background = "";
     saveSettings();
     closeSettings();
     applySettings();
