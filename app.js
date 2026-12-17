@@ -80,6 +80,7 @@
     fontStyle: "sans",
     theme: "ink",
     textSpeed: "normal",
+    motion: "full",
     achSound: true,
     voice: true,
     voiceStyle: "beep",
@@ -211,6 +212,7 @@
       settings.fontStyle = saved.fontStyle || settings.fontStyle;
       settings.theme = saved.theme || settings.theme;
       settings.textSpeed = saved.textSpeed || settings.textSpeed;
+      if (["full", "system", "reduce"].includes(saved.motion)) settings.motion = saved.motion;
       if (typeof saved.voice === "boolean") settings.voice = saved.voice;
       if (typeof saved.achSound === "boolean") settings.achSound = saved.achSound;
       if (saved.voiceStyle && window.Dialogue.sounds[saved.voiceStyle]) settings.voiceStyle = saved.voiceStyle;
@@ -232,7 +234,16 @@
     }
   }
 
+  const motionMedia = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function syncMotion() {
+    document.body.dataset.motion = settings.motion === "system"
+      ? (motionMedia.matches ? "reduce" : "full") : settings.motion;
+  }
+  motionMedia.addEventListener("change", syncMotion);
+
   function applySettings() {
+    syncMotion();
+    document.getElementById("motion").value = settings.motion;
     document.body.dataset.uiSize = settings.uiSize;
     document.body.dataset.fontStyle = settings.fontStyle;
     document.body.dataset.theme = settings.theme;
@@ -527,10 +538,9 @@
       '</header>' +
       '<section class="library" aria-label="选书"></section>' +
       (works.length ? '<details class="panel work-shelf"><summary>我的作品 · ' + works.length + '</summary>' +
-        works.map(function (w, i) {
-          return '<button class="action" data-action="read-work" data-index="' + i + '"><span>' + escapeHtml(w.title) +
-            '</span><small>' + escapeHtml(w.author + " · " + w.date) + '</small></button>';
-        }).join("") + '</details>' : '') +
+        '<div class="edition-row">' + works.map(function (w, i) {
+          return edition(w.title, w.author, w.date, i);
+        }).join("") + '</div></details>' : '') +
       '<details class="catalog"><summary>全部案件 · ' + SCRIPTS.length + '</summary><div class="card-grid">' + cards + '</div></details>';
     const shelf = app.querySelector(".library");
     window.mountLibrary(shelf, SCRIPTS, shelfIndex, select, function (i) {
@@ -569,6 +579,24 @@
     if (!s.immersive && state.mode === "immerse") state.mode = "easy";
     resetCase();
     setPhase("mode-select");
+    if (id === "hound_01") playPrologue();
+  }
+
+  function playPrologue() {
+    const s = script();
+    if (s.id === "hound_01" && !document.querySelector(".moor-film[open]")) {
+      const film = document.createElement("dialog");
+      film.className = "moor-film";
+      film.innerHTML = '<div class="mist"></div><div class="titles">' + app.querySelector(".moor-cover").innerHTML +
+        '</div><button class="btn">跳过序章</button>';
+      film.setAttribute("aria-label", s.title + " · 序章");
+      document.body.append(film);
+      film.showModal();
+      window.FolioSound.play("moor");
+      const timer = setTimeout(() => film.close(), 3600);
+      film.querySelector("button").onclick = () => film.close();
+      film.onclose = () => { clearTimeout(timer); film.remove(); };
+    }
   }
 
   function sceneBanner(s, id, caption) {
@@ -595,15 +623,21 @@
         '<button class="mode entry-mode" type="button" data-action="start-live">' +
           '<strong>实时推理' + (live ? " · 重新开始" : "") + '</strong><span>收集线索，和灰羽一起还原真相。</span></button>' +
         (s.creator ? '<button class="mode entry-mode" type="button" data-action="start-creator">' +
-          '<strong>创作者模式' + (creator ? " · 重新开始" : "") + '</strong><span>从一段开场开始，一次回答一个问题，写出属于你的故事版本。</span></button>' : '') +
+          '<strong>创作者模式' + (creator ? " · 重新开始" : "") + '</strong><span>从一个疑点开始。你的猜想，会把故事带向哪里？</span></button>' : '') +
       '</div>' +
-      '<div class="actions"><button class="btn" data-action="menu">返回选关</button></div>';
+      '<div class="actions"><button class="btn" data-action="menu">返回选关</button>' +
+      (s.id === "hound_01" ? '<button class="btn" data-action="replay-prologue">重播序章</button>' : '') + '</div>';
     if (s.id === "hound_01") {
       const cover = app.querySelector("header");
       cover.className = "moor-cover";
       cover.innerHTML = '<small>1889　 /　 英格兰 · 德文郡</small><h2>' + escapeHtml(s.title) +
         '</h2><span>' + CASE_EN[s.id] + '</span>';
       app.querySelector('[data-action="start-creator"] span').textContent = "从同一桩谜案出发，写下你的真相。";
+      const marks = ["M17 17L27 27M20 12A8 8 0 1 1 4 12A8 8 0 1 1 20 12M8 12Q8 8 12 8",
+        "M4 28L23 8M9 23Q6 5 28 4Q28 13 24 16L18 16L21 18Q17 23 9 23Z"];
+      app.querySelectorAll(".entry-mode").forEach((button, i) => {
+        button.insertAdjacentHTML("afterbegin", `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5"><path d="${marks[i]}"/></svg>`);
+      });
     } else {
       app.querySelector("header").prepend(window.bookArt(s.id));
     }
@@ -729,7 +763,46 @@
   }
 
   function creatorNodeIds(value) {
-    return Array.isArray(value) ? value.map(function (id) { return String(id || "").trim(); }).filter(Boolean) : [];
+    return Array.isArray(value) ? value.map(function (id) { return String(id || "").trim().toUpperCase(); }).filter(Boolean) : [];
+  }
+
+  function addCoverage(fact, ids) {
+    fact.nodeIds = [...new Set(creatorNodeIds(fact.nodeIds).concat(creatorNodeIds(ids)))];
+  }
+
+  async function reviewCreator() {
+    const c = state.creator;
+    if (c.busy || c.conflict || c.completionReady || !c.facts.length) return;
+    const seed = script().creator.seed;
+    c.busy = true;
+    renderCreator();
+    const hint = app.querySelector(".creator-finish-hint");
+    if (hint.closest("details")) hint.closest("details").open = true;
+    hint.textContent = "正在复核全部事实…";
+    let note = "";
+    try {
+      const result = await window.Creator.review({ base: settings.aiBase, key: settings.aiKey, model: settings.aiModel, proxyUrl: settings.proxyUrl }, seed, c);
+      if (state.creator !== c || state.phase !== "creator") return;
+      if (typeof result?.ready !== "boolean" || !Array.isArray(result.evidence) ||
+          (result.ready && (!result.evidence.length || !result.evidence.every(i => Number.isInteger(i) && c.facts[i - 1])))) {
+        throw new Error("复核结果不完整");
+      }
+      c.reviewReady = result.ready;
+      syncCreatorReadiness(c, seed);
+      if (!c.completionReady) note = String(result.gap || "还需要把已有的细节连成一件事。");
+    } catch {
+      note = "复核失败，已保留原进度。请稍后重试。";
+    } finally {
+      c.busy = false;
+      if (state.creator === c && state.phase === "creator") {
+        renderCreator();
+        if (note) {
+          const hint = app.querySelector(".creator-finish-hint");
+          if (hint.closest("details")) hint.closest("details").open = true;
+          hint.textContent = note;
+        }
+      }
+    }
   }
 
   function syncCreatorReadiness(c, seed) {
@@ -741,8 +814,8 @@
       });
     });
     c.coveredNodeIds = required.filter(function (id) { return covered.indexOf(id) >= 0; });
-    c.completionReady = required.length > 0 &&
-      c.coveredNodeIds.length === required.length &&
+    c.completionReady = c.facts.length > 0 &&
+      (c.reviewReady === true || (required.length > 0 && c.coveredNodeIds.length === required.length)) &&
       !(c.conflict && c.conflict.status === "conflict");
   }
 
@@ -754,13 +827,20 @@
   }
 
   function scenePicker(c, seed) {
-    if (!c.scene && !c.facts.length && !c.hypotheses.length && !c.testimony.length) return "";
+    if (!c.scene && !c.spark && !c.facts.length && !c.hypotheses.length && !c.testimony.length) return "";
     const options = writingScenes(seed).map(function (scene) {
       return '<option value="' + escapeHtml(scene.name) + '"' + (c.scene && c.scene.name === scene.name ? " selected" : "") + '>' +
         (scene.speaker ? "人物 · " : "地点 · ") + escapeHtml(scene.name) + '</option>';
     }).join("");
     return '<label class="scene-picker">这一笔<select id="creatorScene"' + (c.busy ? " disabled" : "") +
-      '><option value="">继续叙述</option>' + options + '</select></label>';
+      '><option value="">继续叙述</option>' + (c.scene?.focusId ? '<option selected value="focus">细看这一笔</option>' : '') + options + '</select></label>';
+  }
+
+  function edition(title, author, date, index) {
+    const action = index == null ? 'data-action="preview-work"' : 'data-action="read-work" data-index="' + index + '"';
+    return '<button type="button" class="edition" ' + action + '><small>私 藏 本　·　' + escapeHtml(date || "") +
+      '</small><strong>' + escapeHtml(title || "无题") + '</strong><span>' +
+      escapeHtml((author || "").trim() || "匿名侦探") + '</span></button>';
   }
 
   function openWork(w) {
@@ -769,9 +849,18 @@
     const byline = w.author + " · " + w.date + " · " + w.source + " · 灰羽协作";
     dialog.innerHTML = '<div class="actions"><button class="btn small">导出 TXT</button><button class="btn small">关闭</button></div>' +
       '<h2>' + escapeHtml(w.title) + '</h2><p class="muted">' + escapeHtml(byline) + '</p><article>' + escapeHtml(w.story) + '</article>';
+    const article = dialog.querySelector("article");
+    if (w.story.includes("\uFFFD")) {
+      const note = document.createElement("p");
+      note.textContent = "旧稿含损坏字符，可在下方手动校正后导出。原收藏不会被覆盖。";
+      article.before(note);
+      article.contentEditable = "plaintext-only";
+    }
     dialog.querySelector("button").onclick = function () {
+      const story = article.isContentEditable ? article.innerText : w.story;
+      if (story.includes("\uFFFD") && !confirm("正文中仍有损坏字符，仍要导出吗？")) return;
       const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob(["\uFEFF", w.title, "\n", byline, "\n\n", w.story], { type: "text/plain;charset=utf-8" }));
+      link.href = URL.createObjectURL(new Blob(["\uFEFF", w.title, "\n", byline, "\n\n", story], { type: "text/plain;charset=utf-8" }));
       link.download = w.title.replace(/[\\/:*?"<>|]/g, "_") + ".txt";
       link.click();
       setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
@@ -782,7 +871,7 @@
     dialog.showModal();
   }
 
-  function renderCreator() {
+  function renderCreator(compiling = false) {
     const s = script();
     if (!s || !s.creator) return;
     const c = state.creator;
@@ -797,50 +886,68 @@
       : "";
     const hypHtml = c.hypotheses.map(function (h) {
       return '<li class="creator-item"><span>' + escapeHtml(h.text) + '</span><span class="creator-item-actions">' +
+        '<button class="btn small" data-action="creator-focus" data-id="' + h.id + '">细看</button>' +
         '<button type="button" class="btn small" data-action="creator-move" data-kind="hyp" data-id="' + h.id + '" data-to="fact">定为事实</button>' +
         '<button type="button" class="btn small" data-action="creator-del" data-kind="hyp" data-id="' + h.id + '">删除</button></span></li>';
     }).join("");
     const factHtml = c.facts.map(function (f) {
       return '<li class="creator-item"><span>' + escapeHtml(f.text) + '</span><span class="creator-item-actions">' +
+        '<button class="btn small" data-action="creator-focus" data-id="' + f.id + '">细看</button>' +
         '<button type="button" class="btn small" data-action="creator-move" data-kind="fact" data-id="' + f.id + '" data-to="hyp">改为假设</button>' +
         '<button type="button" class="btn small" data-action="creator-del" data-kind="fact" data-id="' + f.id + '">删除</button></span></li>';
     }).join("");
     const compiled = c.compiled
-      ? '<section class="panel"><h3>你的故事</h3>' +
-          (c.compiledTitle ? '<h4>' + escapeHtml(c.compiledTitle) + '</h4>' : "") +
+      ? '<section class="panel finished-work">' + edition(c.compiledTitle, c.author, c.date) + '<div><h3>你的故事</h3>' +
           '<div class="work-tools"><input aria-label="作品署名" id="workAuthor" maxlength="30" placeholder="署名（默认匿名侦探）" value="' + escapeHtml(c.author || "") + '">' +
-          '<button class="btn" data-action="preview-work">阅读与导出</button><button class="btn primary" data-action="save-work">收藏到我的作品</button></div>' +
+          '<button class="btn" data-action="preview-work">阅读与导出</button><button class="btn primary" data-action="save-work">收藏到我的作品</button>' +
+          '<button class="btn" data-action="replay-binding">重看成书动画</button></div></div>' +
           '<div class="creator-story">' + escapeHtml(c.compiled) + '</div></section>'
       : "";
-    const finishHint = c.completionReady
-      ? "这个故事已经有了完整的骨架，可以整理成篇。"
-      : "等你写清当晚的因果和结局，灰羽就能为你整理成篇。";
+    const nodes = s.creator.seed.requiredNodes;
+    const missing = nodes.find(n => !c.coveredNodeIds.includes(n.id));
+    const finishHint = compiling ? "灰羽正在把你的手稿整理成篇，请稍候。"
+      : conflict ? "请先处理对话中提示的矛盾。"
+      : c.completionReady ? "故事脉络已完整，可以成篇。"
+      : !c.facts.length ? "只有已确认的事实才能推进故事。"
+      : c.scene?.speaker ? "人物说的话只记作证词。回到叙述者视角，写下你认定的事实。"
+      : "可再想想 · " + (missing.label || missing.question);
+    const nearFinish = c.completionReady || c.coveredNodeIds.length >= nodes.length - 1;
+    const progress = '<div class="story-thread" role="status">' +
+      (c.completionReady ? '' : '<strong>参考脉络　' +
+      c.coveredNodeIds.length + ' / ' + nodes.length + '</strong><div aria-hidden="true">' +
+      nodes.map(n => '<i class="' + (c.coveredNodeIds.includes(n.id) ? "inked" : "") + '"></i>').join("") +
+      '</div>') + '<p class="creator-finish-hint">' + escapeHtml(finishHint) + '</p>' +
+      (!conflict && !c.completionReady ? '<button class="btn small" data-action="creator-review"' + (c.busy ? " disabled" : "") + '>复核全部事实</button>' : '') + '</div>';
+    const cue = c.spark || c.scene?.question || c.currentQuestion;
     const sceneId = s.scenery && c.scene && Object.keys(s.scenery).find(function (id) { return s.scenery[id][0] === c.scene.name; });
     app.innerHTML =
       (s.scenery ? sceneBanner(s, sceneId || (c.chat.length === 1 ? "a2" : "manor"), "创作者模式　·　" + (c.scene?.speaker ? c.scene.name : "和灰羽一起写")) :
-        '<header class="screen-header"><h2>一幕一问，写出你的版本</h2></header>') +
+        '<header class="screen-header"><h2>写出你的版本</h2></header>') +
       '<div class="creator-cols">' +
         '<div class="creator-left">' + conflict +
           '<section class="panel immerse-panel"><div class="scene-heading"><h3>和灰羽一起写</h3>' + scenePicker(c, s.creator.seed) + '</div>' +
             '<div id="creatorChat" class="immerse-chat">' + chatHtml + thinking + '</div>' +
-            '<div class="creator-question"><span class="eyebrow">' + (c.scene ? escapeHtml(c.scene.name) : "当前问题") + '</span>' +
+            (cue ? '<div class="creator-question"><span class="eyebrow">' + (c.spark ? "灵感 · 未写入故事" : c.scene ? escapeHtml(c.scene.name) : "灰羽的观察") + '</span>' +
               (c.scene ? '<p>' + escapeHtml(c.scene.mood) + '</p>' : '') +
-              '<h3>' + escapeHtml(c.scene ? c.scene.question : c.currentQuestion) + '</h3></div>' +
+              '<h3>' + escapeHtml(cue) + '</h3></div>' : '') +
             '<div class="immerse-input"><textarea id="creatorInput" rows="4" placeholder="' +
-              (c.scene && c.scene.speaker ? "直接写下人物的原话，保留为未经证实的证词。" : "写下这一幕……（Enter 发送，Shift+Enter 换行）") + '"' + (c.busy ? " disabled" : "") + '></textarea>' +
-              '<div class="immerse-actions"><button class="btn primary" type="button" data-action="creator-send"' + (c.busy ? " disabled" : "") + '>写下去</button></div>' +
+              (c.scene && c.scene.speaker ? "直接写下人物的原话，保留为未经证实的证词。" : "写下你注意到的细节，几个字的猜想也行……") + '"' + (c.busy ? " disabled" : "") + '></textarea>' +
+              '<div class="immerse-actions"><button class="btn small" data-action="creator-spark"' + (c.busy ? " disabled" : "") + '>' + (c.spark ? "换个角度" : "寻找灵感") + '</button>' +
+              '<button class="btn primary" type="button" data-action="creator-send"' + (c.busy ? " disabled" : "") + '>写下去</button></div>' +
             '</div>' +
           '</section>' +
         '</div>' +
         '<div class="creator-right">' +
           '<section class="panel"><h3>故事圣经</h3>' +
-            '<h4>假设（' + c.hypotheses.length + '）</h4><ul class="creator-list">' + (hypHtml || '<li class="muted">还没有假设。</li>') + '</ul>' +
+            '<details><summary>故事底稿</summary>' + s.creator.seed.lockedFacts.map(x => '<p>' + escapeHtml(x) + '</p>').join("") + '</details>' +
+            (!hypHtml && !factHtml && !c.testimony.length ? '<p class="muted">你的第一笔会记在这里。</p>' : '') +
+            (c.facts.length ? (nearFinish ? progress : '<details><summary>查看成书进度</summary>' + progress + '</details>') : '') +
+            (nearFinish ? '<button class="btn' + (c.completionReady ? " primary" : "") + ' creator-finish" type="button" data-action="creator-finish"' + (c.busy || !c.completionReady ? " disabled" : "") + '>' + (compiling ? "正在整理手稿…" : "整理成故事") + '</button>' : "") +
+            (hypHtml ? '<h4>假设（' + c.hypotheses.length + '）</h4><ul class="creator-list">' + hypHtml + '</ul>' : '') +
             (c.testimony.length ? '<h4>证词 · 尚未证实</h4><ul class="creator-list">' + c.testimony.map(function (t) {
               return '<li class="creator-item"><span>' + escapeHtml(t.text) + '</span><button class="btn small" data-action="creator-del" data-kind="testimony" data-id="' + t.id + '">删除</button></li>';
             }).join("") + '</ul>' : '') +
-            '<h4>事实（' + c.facts.length + '）</h4><ul class="creator-list">' + (factHtml || '<li class="muted">还没有事实。</li>') + '</ul>' +
-            (c.facts.length ? '<p class="creator-finish-hint muted">' + escapeHtml(finishHint) + '</p>' +
-              '<button class="btn' + (c.completionReady ? " primary" : "") + ' creator-finish" type="button" data-action="creator-finish"' + (c.busy || !c.completionReady ? " disabled" : "") + '>整理成故事</button>' : "") +
+            (factHtml ? '<h4>事实（' + c.facts.length + '）</h4><ul class="creator-list">' + factHtml + '</ul>' : '') +
           '</section>' +
         '</div>' +
       '</div>' + compiled +
@@ -852,19 +959,46 @@
     if (chat) chat.scrollTop = chat.scrollHeight;
   }
 
-  function submitCreator(promote) {
+  function resetInspiration(c) {
+    c.spark = "";
+    c.helpRound = 0;
+    c.stalled = 0;
+  }
+
+  function firstSpark(c) {
+    const last = c.hypotheses.concat(c.facts, c.testimony).sort((a,b) => b.id.localeCompare(a.id))[0];
+    return c.scene?.speaker ? "把你自己放在对方的位置。开口之前，哪句话最难说出口？"
+      : c.scene ? "先别急着解释。凑近一点，什么地方有过被人碰触的痕迹？"
+      : last ? "回到你写的「" + last.text.slice(0, 60) + "」。把镜头拉近，最先映入眼帘的是什么？"
+      : script().creator.seed.spark;
+  }
+
+  function submitCreator(promote, inspire = false) {
     const c = state.creator;
     if (c.busy) return;
     const input = document.getElementById("creatorInput");
-    const text = promote ? promote.text : input.value.trim();
+    if (inspire && !c.helpRound) {
+      c.helpRound = 1;
+      c.spark = firstSpark(c);
+      renderCreator();
+      return;
+    }
+    const text = inspire ? "换个角度寻找灵感" : promote ? promote.text : input.value.trim();
     if (!text) return;
-    if (!promote) state.drafts[draftKey(input)] = text;
+    if (!promote && !inspire) state.drafts[draftKey(input)] = text;
     c.busy = true;
     renderCreator();
-    const messages = window.Creator.buildMessages(script().creator, c, [], text, promote);
+    const messages = window.Creator.buildMessages(script().creator, c, [], text, promote, inspire);
     window.Creator.ask({ base: settings.aiBase, key: settings.aiKey, model: settings.aiModel, proxyUrl: settings.proxyUrl }, messages)
       .then(function (parsed) {
-        if (state.creator === c) handleCreatorReply(parsed, text, promote);
+        if (state.creator !== c) return;
+        if (!inspire) return handleCreatorReply(parsed, text, promote);
+        const spark = String(parsed.player_reply || "").trim();
+        if (!spark || /还是|或者|①|②|[A-C1-3][.、：]|[？?].+/.test(spark)) throw new Error("没找到合适的灵感，再试一次吧。");
+        c.spark = spark;
+        c.helpRound++;
+        c.busy = false;
+        renderCreator();
       })
       .catch(function (err) {
         if (state.creator !== c) return;
@@ -881,6 +1015,7 @@
     const check = parsed.consistency;
     if (!reply || !check || !["consistent", "underspecified", "conflict"].includes(check.status)) throw new Error("回复不完整，请重试。");
     if (check.status === "conflict") {
+      resetInspiration(c);
       c.conflict = { status: "conflict", conflicts: [Array.isArray(check.conflicts) && check.conflicts[0] || "这条设定与前文冲突，尚未写入。"] };
       c.currentQuestion = "怎样改写这一处，才能和前文对得上？";
       syncCreatorReadiness(c, script().creator.seed);
@@ -891,12 +1026,17 @@
     const status = scene && scene.speaker ? "testimony" : parsed.canon_status;
     let item = parsed.new_item && parsed.new_item.text ? String(parsed.new_item.text).trim() : "";
     if (scene && scene.speaker) item = scene.name + "：「" + text + "」";
-    else if (scene && item) item = "【" + scene.name + "】" + item;
+    else if (scene && !scene.focusId && item) item = "【" + scene.name + "】" + item;
     if (!["established","provisional","testimony","none"].includes(status) ||
         (status !== "none" && !item) || (promote && status !== "established")) throw new Error("这次没有确认设定，请重试。");
+    let added = false;
     if (status !== "none") {
       const list = status === "established" ? c.facts : status === "testimony" ? c.testimony : c.hypotheses;
-      if (!list.some(function (x) { return x.text === item; })) {
+      const existing = list.find(x => x.text === item);
+      if (existing && list === c.facts) addCoverage(existing, parsed.new_item.covers_node_ids);
+      if (!existing) {
+        if (list === c.facts) delete c.reviewReady;
+        added = true;
         list.push({ id: nextCreatorId("entry"), text: item, nodeIds: list === c.facts ? creatorNodeIds(parsed.new_item.covers_node_ids) : [] });
       }
       if (promote) c.hypotheses.splice(c.hypotheses.indexOf(promote), 1);
@@ -908,18 +1048,24 @@
     }
     c.chat.push({ role: "user", scene: scene && scene.name, content: promote ? "确认：" + item : text });
     const options = /还是|或是|或者|是否|是不是|有没有|你可以|[①②]|(?:^|\n)\s*[A-C1-3][.、：]/;
-    c.chat.push({ role: "assistant", content: /[?？]/.test(reply) || options.test(reply) ? "我们先把目光留在这一幕。" : reply });
+    const feedback = reply.split(/(?<=[。！!?？])/).filter(line => !/[?？]/.test(line) && !options.test(line)).join("").trim();
+    c.chat.push({ role: "assistant", content: feedback || "我们先把目光留在这一幕。" });
     const nextQuestion = String(parsed.next_question || "").trim();
     c.currentQuestion = /^[^?？\n]+[?？]$/.test(nextQuestion) && !options.test(nextQuestion) &&
       !/(谁|什么|哪里|如何|为何|怎么|为什么).*(谁|什么|哪里|如何|为何|怎么|为什么)/.test(nextQuestion)
       ? nextQuestion : "";
     c.conflict = null;
+    const previouslyMissingOne = c.coveredNodeIds.length === script().creator.seed.requiredNodes.length - 1;
     syncCreatorReadiness(c, script().creator.seed);
-    if (!c.currentQuestion) {
-      const missing = script().creator.seed.requiredNodes.find(function (n) { return !c.coveredNodeIds.includes(n.id); });
-      c.currentQuestion = missing ? missing.question.split("？")[0] + "？" : "";
+    const stalled = added ? 0 : (c.stalled || 0) + 1;
+    resetInspiration(c);
+    c.stalled = stalled;
+    if (added || c.completionReady) c.currentQuestion = "";
+    if (stalled >= 2 && !c.currentQuestion && !c.completionReady) {
+      c.spark = firstSpark(c);
+      c.helpRound = 1;
     }
-    if (c.completionReady) c.currentQuestion = "故事已能成篇。你还想打磨哪处细节？";
+    if (previouslyMissingOne && status === "established" && !c.completionReady) return reviewCreator();
     renderCreator();
   }
 
@@ -931,13 +1077,16 @@
     if (to === "fact") return submitCreator(from[idx]);
     const item = from.splice(idx, 1)[0];
     c.hypotheses.push({ ...item, nodeIds: [] });
+    delete c.reviewReady;
     refreshEditedStory(c);
   }
 
   function refreshEditedStory(c) {
     c.conflict = null;
     c.compiled = "";
-    c.currentQuestion = c.facts.length ? "沿着留下的事实，接下来发生了什么？" : script().creator.seed.openingQuestion;
+    resetInspiration(c);
+    if (c.scene?.focusId) c.scene = null;
+    c.currentQuestion = c.facts.length || c.hypotheses.length || c.testimony.length ? "" : script().creator.seed.openingQuestion;
     syncCreatorReadiness(c, script().creator.seed);
     renderCreator();
   }
@@ -947,7 +1096,53 @@
     const list = kind === "testimony" ? c.testimony : kind === "hyp" ? c.hypotheses : c.facts;
     const idx = list.findIndex(function (x) { return x.id === id; });
     if (idx >= 0) list.splice(idx, 1);
+    if (list === c.facts) delete c.reviewReady;
     refreshEditedStory(c);
+  }
+
+  function bindingScene(c, replay = false) {
+    const scene = document.createElement("dialog");
+    scene.className = replay ? "binding-desk replay" : "binding-desk";
+    scene.setAttribute("aria-label", "万字成书");
+    scene.innerHTML = '<small>谜案重启　 /　 私人藏书馆</small><h2>万字成书</h2>' +
+      '<div class="binding-pages" aria-hidden="true">' + c.facts.slice(0,6).map((f,i) =>
+        '<i style="--n:' + i + '">' + escapeHtml(Array.from(f.text).slice(0,8).join("")) + '</i>').join("") +
+      '</div><p role="status">灰羽正在整理你的手稿…</p><button class="btn">收起，继续等待</button>';
+    const close = scene.querySelector("button");
+    close.onclick = () => scene.close();
+    scene.onclose = () => {
+      scene.remove();
+      if (state.creator === c && !c.busy) app.querySelector(".finished-work .edition")?.scrollIntoView({block:"center"});
+    };
+    document.body.append(scene);
+    scene.showModal();
+    const start = performance.now();
+    function reveal() {
+      if (!scene.open) return;
+      if (!replay) {
+        scene.querySelector("p").textContent = "手稿已完成，正在装订…";
+        close.textContent = "跳过";
+      }
+      const reduced = !replay && document.body.dataset.motion === "reduce";
+      setTimeout(() => {
+        if (!scene.open || state.creator !== c || !c.compiled) return;
+        const pages = scene.querySelector(".binding-pages");
+        pages.insertAdjacentHTML("afterend", edition(c.compiledTitle,c.author,c.date));
+        pages.remove();
+        const book = scene.querySelector(".edition");
+        book.removeAttribute("data-action");
+        book.onclick = close.onclick;
+        scene.querySelector("p").textContent = "你的故事，已装订成册。";
+        close.textContent = "翻开手稿";
+        window.FolioSound.play("solved");
+      }, reduced ? 0 : Math.max(0, 2400 - (performance.now() - start)));
+    }
+    if (replay) {
+      close.textContent = "跳过";
+      scene.querySelector("p").textContent = "一字一句，汇入书页。";
+      reveal();
+    }
+    return { scene, reveal };
   }
 
   function creatorFinish() {
@@ -955,24 +1150,28 @@
     if (c.busy) return;
     if (!c.completionReady) return;
     c.busy = true;
-    renderCreator();
+    renderCreator(true);
+    const binding = bindingScene(c);
     const messages = window.Creator.buildCompileMessages(script().creator, c);
     window.Creator.compile({ base: settings.aiBase, key: settings.aiKey, model: settings.aiModel, proxyUrl: settings.proxyUrl }, messages)
       .then(function (parsed) {
-        if (state.creator !== c) return;
+        if (state.creator !== c || state.phase !== "creator") { binding.scene.close(); return; }
         if (typeof parsed.story !== "string" || !parsed.story.trim()) throw new Error("没有收到完整故事，请重试。");
         c.busy = false;
         c.compiledTitle = String(parsed.title || "").trim();
         c.date = new Date().toLocaleDateString("zh-CN");
         c.compiled = String(parsed.story || "").trim() || "（生成失败，请重试）";
         renderCreator();
-        app.querySelector(".work-tools").scrollIntoView({ block: "center" });
+        binding.reveal();
+        app.querySelector(".finished-work .edition").scrollIntoView({ block: "center" });
       })
       .catch(function (err) {
-        if (state.creator !== c) return;
+        binding.scene.close();
+        if (state.creator !== c || state.phase !== "creator") return;
         c.busy = false;
         c.chat.push({ role: "assistant", content: "（生成失败）" + (err && err.message ? err.message : "请检查 AI 配置。") });
         renderCreator();
+        app.querySelector("#creatorChat").scrollIntoView({block:"center"});
       });
   }
 
@@ -1233,7 +1432,7 @@
   }
 
   function draftKey(el) {
-    if (el.id === "creatorInput" && state.creator.scene) return "creatorInput:" + state.creator.scene.name;
+    if (el.id === "creatorInput" && state.creator.scene) return "creatorInput:" + (state.creator.scene.focusId || state.creator.scene.name);
     return el.id === "interrogateInput" ? el.id + ":" + state.interrogating : el.id;
   }
 
@@ -1678,6 +1877,8 @@
 
     if (action === "select") {
       select(el.dataset.id);
+    } else if (action === "replay-prologue") {
+      playPrologue();
     } else if (action === "settings") {
       showSettings();
     } else if (action === "close-settings") {
@@ -1734,6 +1935,8 @@
     } else if (action === "investigate") {
       setPhase("immerse");
       guide("先把能问的问一遍、能查的查一遍。线索到手，我们再聊推理。", "talk", "thinking");
+    } else if (action === "replay-binding") {
+      bindingScene(state.creator, true);
     } else if (action === "read-work") {
       openWork(works[Number(el.dataset.index)]);
     } else if (action === "preview-work" || action === "save-work") {
@@ -1747,7 +1950,22 @@
           if (storageFailed) { works.shift(); return; }
         }
         el.textContent = "已收藏 · 选关页查看";
+        const cover = app.querySelector(".finished-work .edition");
+        if (cover.animate && document.body.dataset.motion === "full") {
+          cover.animate([{transform:"none"},{transform:"translateY(-12px) rotateY(-25deg)"},{transform:"none"}],
+            {duration:750,easing:"cubic-bezier(.22,1,.36,1)"});
+        }
       } else openWork(work);
+    } else if (action === "creator-spark") {
+      submitCreator(null, true);
+    } else if (action === "creator-focus") {
+      const c = state.creator;
+      const item = c.facts.concat(c.hypotheses).find(x => x.id === el.dataset.id);
+      if (!item || c.busy) return;
+      resetInspiration(c);
+      c.scene = { focusId: item.id, name: "细看这一笔", mood: item.text, question: "靠近一点，你注意到了什么？" };
+      renderCreator();
+      document.getElementById("creatorInput").focus();
     } else if (action === "creator-send") {
       submitCreator();
     } else if (action === "creator-move") {
@@ -1757,6 +1975,8 @@
     } else if (action === "creator-restart") {
       if (!confirm("重新开始会清空这次创作，确定吗？")) return;
       enterCreator();
+    } else if (action === "creator-review") {
+      reviewCreator();
     } else if (action === "creator-finish") {
       creatorFinish();
     } else if (action === "immerse-send") {
@@ -1856,6 +2076,7 @@
       document.getElementById("interrogateInput").focus();
     }
     if (e.target.id === "creatorScene") {
+      resetInspiration(state.creator);
       state.creator.scene = writingScenes(script().creator.seed).find(function (x) { return x.name === e.target.value; }) || null;
       renderCreator();
       document.getElementById("creatorInput").focus();
@@ -1873,6 +2094,7 @@
   document.addEventListener("input", function (e) {
     if (e.target.id === "workAuthor") {
       state.creator.author = e.target.value;
+      app.querySelector(".finished-work .edition span").textContent = e.target.value.trim() || "匿名侦探";
       app.querySelector('[data-action="save-work"]').textContent = "收藏到我的作品";
       save();
     }

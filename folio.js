@@ -2,7 +2,8 @@
 window.FolioSound = (function () {
   const volume = document.getElementById("folioVolume");
   const key = "mystery_folio_volume";
-  let context, master;
+  let context, master, overture;
+  let replayed = false;
   try { volume.value = localStorage.getItem(key) ?? volume.value; } catch (_) {}
   function unlock() {
     if (!window.AudioContext || !Number(volume.value)) return;
@@ -20,37 +21,78 @@ window.FolioSound = (function () {
     if (master) master.gain.value = volume.value / 100;
     try { localStorage.setItem(key, volume.value); } catch (_) {}
   }
-  function play(event) {
+  function startIntro() {
+    unlock();
+    if (!master || !Number(volume.value)) return;
+    function replay(e) {
+      if (!e.isTrusted || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      document.removeEventListener("click", replay, true);
+      document.removeEventListener("keydown", replay, true);
+      replayed = true;
+      if (overture) {
+        overture.gain.setTargetAtTime(0, context.currentTime, .04);
+        overture = null;
+      }
+      unlock();
+      function start() {
+        if (context.state !== "running") return;
+        context.removeEventListener("statechange", start);
+        play("gather");
+        play("formed", 2.15);
+      }
+      if (context.state === "running") start();
+      else context.addEventListener("statechange", start);
+    }
+    document.addEventListener("click", replay, true);
+    document.addEventListener("keydown", replay, true);
+    if (context.state === "running") return play("gather");
+    const started = performance.now();
+    function ready() {
+      if (context.state !== "running") return;
+      context.removeEventListener("statechange", ready);
+      if (!replayed && performance.now() - started < 400 && document.querySelector("#manuscript[open]")) play("gather");
+    }
+    context.addEventListener("statechange", ready);
+  }
+  function play(event, offset = 0) {
+    if (replayed && event === "formed" && !offset) return;
     if (!Number(volume.value)) return;
     if (event !== "rustle" || !context) unlock();
     if (!master) return;
     // 自动播放被拦截时不积压开场音，避免点击进入后所有音效同时响起。
-    if (context.state !== "running" && ["gather", "formed", "rustle"].includes(event)) {
-      if (event === "gather") {
-        const start = performance.now();
-        context.addEventListener("statechange", () => {
-          if (context.state === "running" && document.querySelector("#manuscript[open]") && performance.now()-start < 400) play("gather");
-        }, {once:true});
-      }
-      return;
+    if (context.state !== "running" && ["gather", "formed", "rustle"].includes(event)) return;
+    const now = context.currentTime + offset;
+    const intro = event === "gather" || event === "formed";
+    if (intro && !overture) {
+      overture = context.createGain();
+      overture.connect(master);
     }
-    const now = context.currentTime;
+    if (event === "open" && overture && !replayed) {
+      overture.gain.setTargetAtTime(0, now, .065);
+      overture = null;
+    }
     function envelope(node, delay, duration, peak, attack) {
       const gain = context.createGain();
       gain.gain.setValueAtTime(0, now + delay);
       gain.gain.linearRampToValueAtTime(peak, now + delay + attack);
       gain.gain.exponentialRampToValueAtTime(.0001, now + delay + duration);
-      node.connect(gain).connect(master);
+      node.connect(gain).connect(intro ? overture : master);
     }
-    function bell(hz, delay, strength, duration) {
+    function bell(hz, delay, strength, duration, attack = .025, pan = 0) {
       const tone = context.createOscillator();
       tone.frequency.value = hz;
-      envelope(tone, delay, duration, strength, .025);
+      let output = tone;
+      if (pan && context.createStereoPanner) {
+        output = context.createStereoPanner();
+        output.pan.value = pan;
+        tone.connect(output);
+      }
+      envelope(output, delay, duration, strength, attack);
       tone.start(now + delay);
       tone.stop(now + delay + duration);
     }
-    if (["gather", "rustle", "open", "page"].includes(event)) {
-      const length = { gather: 2.7, open: .72, page: .32, rustle: .22 }[event];
+    if (["gather", "rustle", "open", "page", "moor"].includes(event)) {
+      const length = { gather: 2.7, open: .72, page: .32, rustle: .22, moor: 3.5 }[event];
       const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * length), context.sampleRate);
       const data = buffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -58,21 +100,51 @@ window.FolioSound = (function () {
       noise.buffer = buffer;
       const filter = context.createBiquadFilter();
       filter.type = "bandpass";
-      filter.frequency.setValueAtTime(event === "gather" ? 180 : 3200, now);
+      filter.frequency.setValueAtTime(event === "gather" ? 180 : event === "moor" ? 940 : 3200, now);
       filter.frequency.exponentialRampToValueAtTime(event === "gather" ? 1850 : 450, now + length * .8);
       noise.connect(filter);
-      envelope(filter, 0, length, event === "rustle" ? .045 : .23, event === "gather" ? 2 : .06);
+      envelope(filter, 0, length, event === "rustle" ? .045 : .23, event === "gather" ? 2 : event === "moor" ? 1.25 : .06);
       noise.start();
     }
-    if (event === "open" || event === "formed") bell(110, 0, .24, 1.35);
-    if (["formed", "found", "solved"].includes(event)) {
+    if (event === "moor") {
+      bell(146.83, 0, .12, 3.4, .55);
+      bell(220, .18, .082, 3.1, .65, -.4);
+      bell(311.13, .58, .046, 2.8, .6, .4);
+    }
+    if (event === "gather") {
+      // 低音渐起，纸页两侧依次回应，最后半拍留给书脊落定。
+      bell(146.83, 0, .16, 2.45, .78);
+      bell(220, .17, .095, 2.2, .8);
+      [293.66, 440, 523.25, 659.25].forEach((hz, i) =>
+        bell(hz, [.24,.84,1.28,1.59][i], .084, 1.25, .018, i%2 ? .45 : -.45));
+    }
+    if (event === "formed") {
+      const strike = context.createOscillator();
+      strike.frequency.setValueAtTime(165, now);
+      strike.frequency.exponentialRampToValueAtTime(73.42, now + .18);
+      envelope(strike, 0, .95, .29, .012);
+      strike.start(now);
+      strike.stop(now + .95);
+      bell(146.83, 0, .17, 2.5);
+      bell(349.23, .04, .095, 2.8, .18, -.3);
+      bell(440, .07, .105, 2.7, .12, .3);
+      bell(880, .16, .065, 2.2);
+      bell(1174.66, .36, .045, 2.6, .012, -.35);
+      bell(1174.66, .67, .016, 2, .04, .4);
+    }
+    if (event === "open") {
+      bell(146.83, 0, .22, 1.4);
+      bell(440, .04, .12, 1.35);
+      bell(587.33, .19, .095, 1.7);
+    }
+    if (["found", "solved"].includes(event)) {
       [440, 659.25, 880].forEach((hz, i) => bell(hz, i * .09, .105 / (i + 1), 1.5));
       if (event === "solved") bell(1108.73, .4, .055, 2);
     }
   }
   volume.oninput = update;
   volume.onchange = () => play("page");
-  return { play, unlock };
+  return { play, startIntro };
 })();
 
 // 烫金书票：统一的圆形版心，每卷独立线刻。
@@ -119,6 +191,10 @@ window.mountLibrary = function (host, scripts, current, select, describe) {
       let offset = (index - current + count) % count;
       if (offset > count / 2) offset -= count;
       book.style.order = offset;
+      book.style.setProperty("--depth", Math.abs(offset));
+      book.style.setProperty("--side", Math.sign(offset));
+      book.style.setProperty("--yaw", -Math.sign(offset) * (46 + Math.abs(offset)*4) + "deg");
+      book.style.zIndex = count - Math.abs(offset);
       book.className = offset === 0 ? "front" : Math.abs(offset) > 1 ? "outer" : "";
       book.setAttribute("aria-label", (offset ? "查看" : "翻开") + scripts[index].title);
     });
@@ -127,7 +203,12 @@ window.mountLibrary = function (host, scripts, current, select, describe) {
     open.textContent = scripts[current].locked ? "制作中" : "翻开此书";
     open.disabled = !!scripts[current].locked;
   }
-  open.onclick = () => select(scripts[current].id);
+  open.onclick = () => {
+    const book = books[current];
+    if (!book.animate || document.body.dataset.motion === "reduce") return select(scripts[current].id);
+    const move = book.animate([{}, {transform:"translateZ(230px) rotateY(-24deg)",opacity:0}],{duration:340,easing:"cubic-bezier(.5,0,.8,.5)"});
+    move.onfinish = () => { if (host.isConnected && books[current] === book) select(scripts[current].id); };
+  };
   nav.firstChild.onclick = () => show(current - 1);
   nav.lastChild.onclick = () => show(current + 1);
   host.onkeydown = e => {
@@ -142,6 +223,19 @@ window.mountLibrary = function (host, scripts, current, select, describe) {
     const delta = start - e.changedTouches[0].clientX;
     if (Math.abs(delta) > 45) show(current + Math.sign(delta));
   };
+  let dragX;
+  row.onpointerdown = e => {
+    if (e.pointerType === "mouse" && e.button === 0) dragX = e.clientX;
+  };
+  row.onpointerleave = row.onpointercancel = () => { dragX = undefined; };
+  row.addEventListener("click", e => {
+    const delta = dragX - e.clientX;
+    dragX = undefined;
+    if (e.detail && Math.abs(delta) > 40) {
+      e.stopPropagation();
+      show(current + Math.sign(delta));
+    }
+  }, true);
   row.onwheel = e => {
     if (e.ctrlKey || e.shiftKey) return;
     const delta = e.deltaX || e.deltaY;

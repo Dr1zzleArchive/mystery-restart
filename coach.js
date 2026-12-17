@@ -171,6 +171,7 @@
       throw err;
     }
     const content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (content && content.includes("\uFFFD")) throw new Error("回复文字损坏，请重试。");
     if (opts && opts.parser === "character") return parseCharacterReply(content);
     return parseReply(content);
   }

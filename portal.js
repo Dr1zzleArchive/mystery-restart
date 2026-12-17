@@ -17,7 +17,11 @@ a{pointer-events:auto;cursor:pointer;color:#ffe4ac;font:inherit;background:#1015
 a{display:inline-block;position:relative;padding:12px 48px;letter-spacing:.32em;text-indent:.32em;text-decoration:none;outline:1px solid #82633866;outline-offset:4px}
 a:before,a:after{content:"";position:absolute;top:calc(50% - 4px);width:8px;height:8px;background:#dfbe82;transform:rotate(45deg)}
 a:before{left:-5px}a:after{right:-5px}
-a:is(:hover,:focus-visible){background:#493721;outline:2px solid #ffdc9b}
+a:is(:hover,:focus-visible){background:#493721;outline:2px solid #ffdc9b;transform:translateY(-2px)}
+ :host(.full) :is(h1,small,p){animation:ink 1s cubic-bezier(.22,1,.36,1) backwards}
+ :host(.full) small{animation-delay:.26s}:host(.full) p{animation-delay:.55s}
+ @keyframes ink{from{opacity:0;transform:translateY(12px)}}
+:host(.reduce) a:is(:hover,:focus-visible,:active){transform:none;transition:none}
 a:active{transform:scale(.97)}
 @media(max-height:800px),(max-width:600px){
  h1{font-size:48px}main{padding-top:59svh}small{margin:12px 0 16px}p{font-size:14px;margin-bottom:24px}
@@ -32,7 +36,8 @@ a:active{transform:scale(.97)}
   <a href="#library" autofocus>进入故事</a>
 </main>`;
 const canvas=root.querySelector("canvas"), c=canvas.getContext("2d");
-const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduced=document.body.dataset.motion==="reduce";
+root.host.className=document.body.dataset.motion;
 let time=0, last=performance.now(), frame=0, lastMove=-Infinity;
 let w,h,scale,cy,px=-9999,py=0,pan=0;
 const rand=Math.random, tau=Math.PI*2, {sin,cos}=Math;
@@ -98,11 +103,18 @@ function feather(t){
 }
 function draw(now){
   frame=0;
-  const dt=Math.max(0,Math.min(.06,(now-last)/1000)); last=now;
-  time+=dt;
+  const elapsed=Math.max(0,(now-last)/1000), dt=Math.min(.06,elapsed); last=now;
+  // 聚字跟随音轨的实际时间，粒子受力仍限制步长。
+  time+=time<3.2 ? elapsed : dt;
   const t=reduced?Math.min(time,3.2):time, reveal=clamp((t-.7)/1.65);
   if(reduced && time-lastMove>.15)px=-9999;
-  if(!formed && t>2.15){formed=true;window.FolioSound.play("formed")}
+  if(!formed && t>2.15){
+    formed=true;
+    window.FolioSound.play("formed");
+    if(!reduced)root.querySelector("h1").animate?.([
+      {opacity:1},{opacity:.76,transform:"scale(1.035)"},{opacity:1,transform:"scale(1)"}
+    ],{duration:900,easing:"cubic-bezier(.22,1,.36,1)"});
+  }
   c.fillStyle="#050912";c.fillRect(0,0,w,h);
   glow(w*.5,cy-h*.12,w*.65,h*.65,"#233c58");
   for(const [x,y,z,a] of dust){
@@ -139,6 +151,14 @@ function draw(now){
   }
   glow(0,-40,130,205,"#fdbd6899");glow(0,-35,9,135,"#fff5c9");
   feather(t);
+  if(!reduced && t>2.15 && t<3.2){
+    const u=(t-2.15)/1.05;
+    c.save();
+    c.globalAlpha=Math.sin(Math.PI*Math.sqrt(u))*(1-u);
+    glow(0,-91,60+600*Math.sqrt(u),24,"#ffe6a9");
+    glow(0,-91,130,190,"#ffd595");
+    c.restore();
+  }
   const decay=Math.exp(-dt*4);
   for(const p of points){
     const k=(1-clamp((t-p.delay)/2.25))**2;
@@ -171,8 +191,6 @@ canvas.onpointermove=e=>{
 };
 canvas.onpointerleave=canvas.onpointerup=()=>{px=-9999};
 let formed=false, lastRustle=0;
-dialog.addEventListener("pointerdown",window.FolioSound.unlock);
-dialog.addEventListener("keydown",window.FolioSound.unlock);
 canvas.addEventListener("pointermove",()=>{
   if(!reduced && Math.abs(px)<440 && py<70 && py>-200 && time-lastRustle>.65){
     lastRustle=time;
@@ -201,6 +219,6 @@ if(c){
   resize();
   last=performance.now();
   draw(last);
-  window.FolioSound.play("gather");
+  window.FolioSound.startIntro();
 }
 };

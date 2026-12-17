@@ -42,6 +42,8 @@ app.use(function (req, res) {
     },
     timeout: 30000
   }, function (upRes) {
+    // UTF-8 字符可能跨网络分块，交由流式解码器保留未完成的字节。
+    upRes.setEncoding('utf8');
     let data = '';
     upRes.on('data', function (chunk) { data += chunk; });
     upRes.on('end', function () {
